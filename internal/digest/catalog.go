@@ -201,7 +201,7 @@ func (b *Builder) Catalog(ctx context.Context, api miniflux.API, cfg config.Conf
 	query = strings.TrimSpace(query)
 	if query != "" {
 		entries, _, err := api.Entries(ctx, miniflux.EntryQuery{
-			Status: "unread", Search: query, Limit: limit, Offset: (page - 1) * limit,
+			Search: query, Limit: limit, Offset: (page - 1) * limit,
 		})
 		if err != nil {
 			return nil, err

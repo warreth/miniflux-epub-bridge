@@ -298,6 +298,20 @@ func TestListsAndCatalog(t *testing.T) {
 	resp.Body.Close()
 }
 
+func TestSearchIncludesReadEntries(t *testing.T) {
+	h := newHarness(t, true, nil)
+	h.fake.SetRead(104, true)
+	resp := h.get(t, "/api/catalog?q=starred&page=1&limit=8", "secret-token")
+	results := decodeJSON[struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}](t, resp)
+	if len(results.Items) != 1 || results.Items[0].ID != "104" {
+		t.Fatalf("search did not include a read entry: %+v", results.Items)
+	}
+}
+
 func TestEPUBRoutesAndMarkRead(t *testing.T) {
 	h := newHarness(t, true, nil)
 	resp := h.get(t, "/api/epub/today.epub", "secret-token")
