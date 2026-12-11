@@ -125,7 +125,7 @@ func normalizeTitle(s string) string {
 func copyNode(dst, src *html.Node, base *url.URL) {
 	switch src.Type {
 	case html.TextNode:
-		dst.AppendChild(&html.Node{Type: html.TextNode, Data: src.Data})
+		dst.AppendChild(&html.Node{Type: html.TextNode, Data: xmlClean(src.Data)})
 		return
 	case html.ElementNode:
 		if dropTags[src.Data] {
@@ -162,7 +162,7 @@ func copyNode(dst, src *html.Node, base *url.URL) {
 func copyAttrs(dst, src *html.Node, base *url.URL) {
 	for _, a := range src.Attr {
 		key := strings.ToLower(a.Key)
-		val := strings.TrimSpace(a.Val)
+		val := xmlClean(strings.TrimSpace(a.Val))
 		switch key {
 		case "href":
 			if dst.Data != "a" {
@@ -202,6 +202,21 @@ func copyAttrs(dst, src *html.Node, base *url.URL) {
 			}
 		}
 	}
+}
+
+func xmlClean(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\t' || r == '\n' || r == '\r':
+			return r
+		case r < 0x20:
+			return -1
+		case r == 0xFFFE || r == 0xFFFF:
+			return -1
+		default:
+			return r
+		}
+	}, s)
 }
 
 func isPositiveInt(s string) bool {

@@ -287,6 +287,9 @@ func (b *Builder) Catalog(ctx context.Context, api miniflux.API, cfg config.Conf
 		for _, e := range entries {
 			item := b.entryItem(e, cfg, now)
 			item.Subtitle = "Starred · " + item.Subtitle
+			if len([]rune(item.Subtitle)) > 60 {
+				item.Subtitle = truncateRunes(item.Subtitle, 59) + "…"
+			}
 			items = append(items, item)
 		}
 		return &CatalogResponse{Items: items}, nil
