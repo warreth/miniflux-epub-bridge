@@ -1,0 +1,6 @@
+private/
+data/
+miniflux-epub-bridge
+*.test
+dist/
+.DS_Store
