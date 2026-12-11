@@ -1,0 +1,58 @@
+{{define "content"}}
+<section class="shell">
+  <p class="eyebrow">First run</p>
+  <h1>Bring your feeds to the reader.</h1>
+  <p class="lede">The bridge runs here, on your network. It turns Miniflux into EPUBs for CrossPoint and keeps read status in sync.</p>
+
+  <div class="panel">
+    <form method="post" action="/setup" class="stack" data-setup-form>
+      <div class="field">
+        <label for="miniflux_url">Miniflux URL</label>
+        <input id="miniflux_url" name="miniflux_url" type="url" inputmode="url" autocomplete="url" spellcheck="false" required
+               placeholder="http://192.168.1.20:8080" value="{{.Setup.MinifluxURL}}">
+        <p class="hint">The address you open in a browser, without <code>/v1</code>.</p>
+      </div>
+
+      <div class="field">
+        <label for="api_key">API key</label>
+        <input id="api_key" name="api_key" type="password" autocomplete="off" spellcheck="false" required value="{{.Setup.APIKey}}">
+        <p class="hint">In Miniflux: Settings, API keys, Create a new key.</p>
+      </div>
+
+      <div class="test-row">
+        <button class="button-secondary" type="button" data-test-connection data-test-endpoint="/setup/test" data-test-form="setup" hidden>Test connection</button>
+        <p class="test-result" data-test-result role="status" aria-live="polite"></p>
+      </div>
+
+      <hr class="rule">
+
+      <div class="field">
+        <label for="password">Admin password</label>
+        <input id="password" name="password" type="password" minlength="8" autocomplete="new-password" data-password-field>
+        <p class="hint">At least 8 characters. This protects the Web UI, not your Miniflux account.</p>
+      </div>
+
+      <div class="field">
+        <label for="password_confirm">Confirm password</label>
+        <input id="password_confirm" name="password_confirm" type="password" minlength="8" autocomplete="new-password" data-password-field>
+      </div>
+
+      <label class="check">
+        <input type="checkbox" name="local_only" id="local_only" value="1" data-local-only {{if .Setup.LocalOnly}}checked{{end}}>
+        <span>
+          <strong>Local network only, no login</strong>
+          <span class="hint">Disables the admin password and leaves the device API open. Use this only when the bridge is not reachable from the internet.</span>
+        </span>
+      </label>
+
+      {{if .Setup.Error}}
+      <div class="flash flash-error" role="alert"><p>{{.Setup.Error}}</p></div>
+      {{end}}
+
+      <button class="primary button-wide" type="submit">Finish setup</button>
+    </form>
+  </div>
+
+  <p class="footnote">Feeds, images, and EPUBs stay in the <code>/data</code> volume on this server.</p>
+</section>
+{{end}}

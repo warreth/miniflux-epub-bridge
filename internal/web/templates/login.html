@@ -1,0 +1,22 @@
+{{define "content"}}
+<section class="shell shell-small">
+  <p class="eyebrow">Miniflux Bridge</p>
+  <h1>Sign in</h1>
+  <p class="lede">Enter the admin password for this bridge.</p>
+
+  <div class="panel">
+    <form method="post" action="/login" class="stack">
+      <input type="hidden" name="next" value="{{.Login.Next}}">
+      {{if .Login.Error}}
+      <div class="flash flash-error" role="alert"><p>{{.Login.Error}}</p></div>
+      {{end}}
+      <div class="field">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" autofocus required>
+      </div>
+      <button class="primary button-wide" type="submit">Sign in</button>
+    </form>
+  </div>
+  <p class="footnote">Locked out? Run <code>docker exec miniflux-epub /bridge --reset-password</code> and note the new password it prints.</p>
+</section>
+{{end}}

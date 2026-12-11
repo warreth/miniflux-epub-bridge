@@ -1,0 +1,49 @@
+{{define "content"}}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">Activity</p>
+    <h1>Recent work</h1>
+    <p class="lede">The last 30 builds, scrapes, and read-status calls. Times use {{.Activity.Timezone}}.</p>
+  </div>
+  {{if not .Activity.Empty}}
+  <form method="post" action="/activity/clear">
+    <button class="button-quiet" type="submit">Clear log</button>
+  </form>
+  {{end}}
+</section>
+
+{{if .Activity.Error}}
+<div class="panel panel-error"><p>{{.Activity.Error}}</p></div>
+{{else if .Activity.Empty}}
+<div class="panel panel-empty">
+  <h2>Nothing here yet</h2>
+  <p>Build today's digest and the result will appear here with counts and any skipped links.</p>
+  <a class="button-secondary" href="/settings">Open EPUB settings</a>
+</div>
+{{else}}
+<ol class="timeline">
+  {{range .Activity.Rows}}
+  <li class="event event-{{.Tone}}">
+    <div class="event-top">
+      <span class="event-kind">{{.Kind}}</span>
+      <time class="event-time">{{.Time}}</time>
+      {{if .Source}}<span class="event-source">{{.Source}}</span>{{end}}
+    </div>
+    <h2>{{.Title}}</h2>
+    {{if .Detail}}<p class="event-detail">{{.Detail}}</p>{{end}}
+    {{if .Counts}}
+    <div class="event-counts">
+      {{range .Counts}}<span class="count">{{.}}</span>{{end}}
+    </div>
+    {{end}}
+    {{if .HasNotes}}
+    <details class="event-notes">
+      <summary>Details</summary>
+      <ul>{{range .Notes}}<li>{{.}}</li>{{end}}</ul>
+    </details>
+    {{end}}
+  </li>
+  {{end}}
+</ol>
+{{end}}
+{{end}}

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{{.Title}} · Miniflux Bridge</title>
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/pico.min.css">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="page">
+  <header class="site-head">
+    <div class="brandbar">
+      {{if .ShowNav}}
+      <a class="wordmark" href="/" aria-label="Miniflux Bridge home"><span class="wordmark-main">Miniflux</span> <span class="wordmark-sub">Bridge</span></a>
+      {{else}}
+      <span class="wordmark"><span class="wordmark-main">Miniflux</span> <span class="wordmark-sub">Bridge</span></span>
+      {{end}}
+      <button class="theme-toggle" type="button" data-theme-toggle hidden><span data-theme-label>Dark</span></button>
+    </div>
+    {{if .ShowNav}}
+    <nav class="tabs" aria-label="Bridge sections">
+      <a href="/"{{if eq .Active "connection"}} class="active" aria-current="page"{{end}}>Connection</a>
+      <a href="/feeds"{{if eq .Active "feeds"}} class="active" aria-current="page"{{end}}>Feeds</a>
+      <a href="/settings"{{if eq .Active "settings"}} class="active" aria-current="page"{{end}}>EPUB &amp; sync</a>
+      <a href="/activity"{{if eq .Active "activity"}} class="active" aria-current="page"{{end}}>Activity</a>
+    </nav>
+    {{end}}
+  </header>
+
+  {{if .Flash}}
+  <div class="flash flash-{{.Flash.Tone}}" role="status">
+    <p>{{.Flash.Message}}</p>
+  </div>
+  {{end}}
+
+  <main id="main">
+    {{template "content" .}}
+  </main>
+
+  <footer class="site-foot">
+    <p>Miniflux Bridge v{{.Version}} <span class="sep">·</span> data stays on this server</p>
+  </footer>
+  <p id="copy-status" class="visually-hidden" role="status" aria-live="polite"></p>
+</div>
+<script src="/static/app.js" defer></script>
+</body>
+</html>

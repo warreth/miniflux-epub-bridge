@@ -1,0 +1,156 @@
+{{define "content"}}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">Connection</p>
+    <h1>Miniflux and CrossPoint</h1>
+    <p class="lede">One place for the server connection and the three values your reader needs.</p>
+  </div>
+  <div class="status {{.Connection.StatusTone}}" role="status">
+    <span class="status-dot" aria-hidden="true"></span>
+    <span>{{.Connection.StatusText}}</span>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Miniflux</h2>
+    <p class="panel-lede">The bridge reads feeds and marks entries read through the Miniflux API.</p>
+  </div>
+  <form method="post" action="/connection" class="stack" id="connection-form">
+    <div class="field">
+      <label for="miniflux_url">Server URL</label>
+      <input id="miniflux_url" name="miniflux_url" type="url" inputmode="url" autocomplete="url" spellcheck="false" required
+             value="{{.Connection.MinifluxURL}}" placeholder="http://192.168.1.20:8080">
+    </div>
+    <div class="field">
+      <label for="api_key">API key</label>
+      <input id="api_key" name="api_key" type="password" autocomplete="off" spellcheck="false"
+             value="{{.Connection.APIKeyValue}}" placeholder="{{.Connection.MaskedKey}}">
+      <p class="hint">Saved key: <code>{{.Connection.MaskedKey}}</code>. Leave this blank to keep it.</p>
+    </div>
+
+    {{if .Connection.Error}}
+    <div class="flash flash-error" role="alert"><p>{{.Connection.Error}}</p></div>
+    {{end}}
+
+    <div class="actions">
+      <button class="primary" type="submit">Save connection</button>
+      <button class="button-secondary" type="button" data-test-connection data-test-endpoint="/connection/test" data-test-form="connection" hidden>Test connection</button>
+      <p class="test-result" data-test-result role="status" aria-live="polite"></p>
+    </div>
+  </form>
+</section>
+
+<section class="panel panel-strong">
+  <div class="panel-head">
+    <h2>CrossPoint setup</h2>
+    <p class="panel-lede">On the reader: Web settings, Plugins, Miniflux. Paste the bridge URL and token, then test the connection.</p>
+  </div>
+
+  <div class="copy-list">
+    <div class="copy-row">
+      <span class="copy-label">Bridge URL</span>
+      <div class="copy-value-row">
+        <code id="copy-bridge-url">{{.Connection.BridgeURL}}</code>
+        <button class="copy-button" type="button" data-copy="copy-bridge-url" hidden>Copy</button>
+      </div>
+    </div>
+    <div class="copy-row">
+      <span class="copy-label">Bridge token</span>
+      <div class="copy-value-row">
+        {{if .Connection.TokenSet}}
+        <code id="copy-token">{{.Connection.Token}}</code>
+        <button class="copy-button" type="button" data-copy="copy-token" hidden>Copy</button>
+        {{else}}
+        <code class="empty-token">No token, API is open</code>
+        {{end}}
+      </div>
+    </div>
+    <div class="copy-row">
+      <span class="copy-label">OPDS URL</span>
+      <div class="copy-value-row">
+        <code id="copy-opds">{{.Connection.OPDSURL}}</code>
+        <button class="copy-button" type="button" data-copy="copy-opds" hidden>Copy</button>
+      </div>
+    </div>
+  </div>
+
+  {{if not .Connection.TokenSet}}
+  <div class="notice notice-warning">
+    <p><strong>No bridge token.</strong> Anyone who can reach this server can download your feeds and mark entries read. Generate a token unless the bridge is fully local.</p>
+    <form method="post" action="/connection/token">
+      <button class="button-secondary" type="submit">Generate token</button>
+    </form>
+  </div>
+  {{else}}
+  <details class="disclosure">
+    <summary>Replace or remove the token</summary>
+    <p>A new token stops every reader until you paste it into CrossPoint again.</p>
+    <div class="disclosure-actions">
+      <form method="post" action="/connection/token">
+        <button class="button-secondary" type="submit">Replace token</button>
+      </form>
+      <form method="post" action="/connection/token/remove">
+        <button class="button-quiet" type="submit">Remove token</button>
+      </form>
+    </div>
+  </details>
+  {{end}}
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Web access</h2>
+    <p class="panel-lede">The admin password protects this page and the settings behind it.</p>
+  </div>
+
+  {{if .Connection.LoginDisabled}}
+  <div class="notice notice-warning">
+    <p>Login is off. Anyone on this network can change the bridge settings.</p>
+  </div>
+  {{end}}
+
+  <form method="post" action="/connection/access" class="stack">
+    <label class="check">
+      <input type="checkbox" name="require_login" value="1" {{if not .Connection.LoginDisabled}}checked{{end}}>
+      <span>
+        <strong>Require a password</strong>
+        <span class="hint">Sign in with the admin password before changing settings.</span>
+      </span>
+    </label>
+
+    {{if .Connection.HasPassword}}
+    <div class="field">
+      <label for="current_password">Current password</label>
+      <input id="current_password" name="current_password" type="password" autocomplete="current-password">
+      <p class="hint">Needed to change the password or turn login on or off.</p>
+    </div>
+    {{end}}
+
+    <div class="field-grid">
+      <div class="field">
+        <label for="new_password">New password</label>
+        <input id="new_password" name="new_password" type="password" minlength="8" autocomplete="new-password">
+      </div>
+      <div class="field">
+        <label for="new_password_confirm">Confirm new password</label>
+        <input id="new_password_confirm" name="new_password_confirm" type="password" minlength="8" autocomplete="new-password">
+      </div>
+    </div>
+    <p class="hint">Leave both password fields blank to keep the current password.</p>
+
+    <div class="actions">
+      <button class="button-secondary" type="submit">Save access</button>
+    </div>
+  </form>
+
+  {{if not .Connection.LoginDisabled}}
+  <div class="signout-row">
+    <p class="hint">Signed in on this browser.</p>
+    <form method="post" action="/logout">
+      <button class="button-quiet" type="submit">Sign out</button>
+    </form>
+  </div>
+  {{end}}
+</section>
+{{end}}

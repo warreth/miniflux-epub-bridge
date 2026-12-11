@@ -1,0 +1,75 @@
+{{define "content"}}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">Feeds</p>
+    <h1>What goes into a digest</h1>
+    <p class="lede">Choose the feeds to include. For roundups with links, expand the stories inside. For summary-only feeds, let Miniflux fetch the full text.</p>
+  </div>
+</section>
+
+{{if .Feeds.Error}}
+<div class="panel panel-error">
+  <h2>Miniflux could not be reached</h2>
+  <p>{{.Feeds.Error}}</p>
+  <p class="panel-note">Check the server URL and API key on the <a href="/">Connection</a> page, then reload this page.</p>
+  <a class="button-secondary" href="/feeds">Try again</a>
+</div>
+{{else if .Feeds.Empty}}
+<div class="panel panel-empty">
+  <h2>No feeds yet</h2>
+  <p>Add subscriptions in Miniflux, then reload this page.</p>
+  <a class="button-secondary" href="/feeds">Reload feeds</a>
+</div>
+{{else}}
+<form method="post" action="/feeds" class="feed-form" data-autosave>
+  <input type="hidden" name="feed_ids" value="{{.Feeds.FeedIDs}}">
+
+  {{range .Feeds.Groups}}
+  <section class="panel feed-group">
+    <h2>{{.Title}}</h2>
+    {{range .Feeds}}
+    <div class="feed-row">
+      <div class="feed-name">
+        <h3>{{.Title}}</h3>
+        {{if .SiteHost}}<p class="hint">{{.SiteHost}}</p>{{end}}
+        {{if .ParsingError}}<p class="feed-error">Miniflux reports a parsing error. The feed may still work.</p>{{end}}
+      </div>
+      <label class="toggle">
+        <input type="checkbox" name="feed_{{.ID}}_include" value="1" aria-label="Include {{.Title}} in the digest" {{if .Include}}checked{{end}}>
+        <span>Digest</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" name="feed_{{.ID}}_expand" value="1" aria-label="Expand links in {{.Title}}" {{if .Expand}}checked{{end}}>
+        <span>Expand links</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" name="feed_{{.ID}}_full" value="1" aria-label="Fetch full text for {{.Title}}" {{if .Full}}checked{{end}}>
+        <span>Full text</span>
+      </label>
+    </div>
+    {{end}}
+  </section>
+  {{end}}
+
+  <div class="save-bar">
+    <button class="primary" type="submit">Save feed settings</button>
+    <p class="save-status" data-save-status role="status" aria-live="polite"></p>
+  </div>
+</form>
+
+<div class="note-grid">
+  <div>
+    <h2>Digest</h2>
+    <p>Include this feed's unread entries in Today's Digest and its category digest.</p>
+  </div>
+  <div>
+    <h2>Expand links</h2>
+    <p>For roundups such as Hacker News Daily and Bubbles Weekly. Each story gets its own chapter.</p>
+  </div>
+  <div>
+    <h2>Full text</h2>
+    <p>For feeds that only publish a summary, like Quanta Magazine. Miniflux scrapes the article server-side.</p>
+  </div>
+</div>
+{{end}}
+{{end}}
