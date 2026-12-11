@@ -48,6 +48,7 @@ type CatalogItem struct {
 	ID           string    `json:"id"`
 	Title        string    `json:"title"`
 	Subtitle     string    `json:"subtitle"`
+	Author       string    `json:"author,omitempty"`
 	DetailAuthor string    `json:"detail_author"`
 	EntryIDs     string    `json:"entry_ids"`
 	Summary      string    `json:"summary"`
@@ -253,12 +254,6 @@ func (b *Builder) Catalog(ctx context.Context, api miniflux.API, cfg config.Conf
 			return &CatalogResponse{Items: []CatalogItem{}}, nil
 		}
 		item := b.digestItem("category-"+strconv.FormatInt(id, 10), title, entries, cfg, now)
-		// Keep the visible title and filename short for the 480px row.
-		short := title
-		if len([]rune(short)) > 20 {
-			short = truncateRunes(short, 19) + "…"
-		}
-		item.Title = short + " · " + shortDate(now, cfg)
 		item.DownloadURL = "/api/epub/category-" + strconv.FormatInt(id, 10) + ".epub"
 		if meta, ok := b.cachedDigestMeta("category-"+strconv.FormatInt(id, 10), cfg, now); ok {
 			applyCachedDigest(&item, meta)
@@ -322,31 +317,15 @@ func (b *Builder) digestItem(id, title string, entries []miniflux.Entry, cfg con
 	if minutes < 1 {
 		minutes = 1
 	}
-	if title == "Today's Digest" {
-		title = "Today's Digest · " + shortDate(now, cfg)
-	}
-	rowTitle := title
-	if len([]rune(rowTitle)) > 36 {
-		rowTitle = truncateRunes(rowTitle, 35) + "…"
-	}
+	rowTitle := digestRowTitle(id, title, cfg, now)
 	subtitle := fmt.Sprintf("%d %s · %d min read", len(entries), plural(len(entries), "article", "articles"), minutes)
-	date := dateStamp(now, cfg)
-	filename := "todays-digest-" + date + ".epub"
-	if id != "today" {
-		filename = slug(title) + "-" + date + ".epub"
-	}
-	if !cfg.Digest.DatedFilenames {
-		if id == "today" {
-			filename = "today.epub"
-		} else {
-			filename = slug(id) + ".epub"
-		}
-	}
+	filename := digestFilename(id, title, cfg, now)
 	entryIDs := csvIDs(ids)
 	return CatalogItem{
 		ID:           id,
 		Title:        rowTitle,
 		Subtitle:     subtitle,
+		Author:       "Miniflux",
 		DetailAuthor: "Miniflux",
 		EntryIDs:     entryIDs,
 		Summary:      fmt.Sprintf("%d unread %s from %d %s, ready as one EPUB.", len(entries), plural(len(entries), "article", "articles"), len(feedSet), plural(len(feedSet), "feed", "feeds")),
@@ -358,21 +337,15 @@ func (b *Builder) digestItem(id, title string, entries []miniflux.Entry, cfg con
 
 func (b *Builder) entryItem(e miniflux.Entry, cfg config.Config, now time.Time) CatalogItem {
 	title := strings.Join(strings.Fields(e.Title), " ")
-	rowTitle := title
-	if len([]rune(rowTitle)) > 36 {
-		rowTitle = truncateRunes(rowTitle, 35) + "…"
-	}
+	rowTitle := entryRowTitle(title)
 	feed := e.FeedTitle
 	if feed == "" {
 		feed = "Miniflux"
 	}
-	author := strings.TrimSpace(e.Author)
-	if author == "" {
-		author = feed
-	}
+	author := entryCreator(e)
 	minutes := entryMinutes(e)
 	subtitle := fmt.Sprintf("%s · %d min read", feed, minutes)
-	if len(subtitle) > 60 {
+	if len([]rune(subtitle)) > 60 {
 		subtitle = truncateRunes(subtitle, 59) + "…"
 	}
 	excerpt := extract.Summary(extract.PlainText(e.Content), 220)
@@ -384,11 +357,12 @@ func (b *Builder) entryItem(e miniflux.Entry, cfg config.Config, now time.Time) 
 		summary = extract.Summary(summary, 700)
 	}
 	id := strconv.FormatInt(e.ID, 10)
-	filename := slug(title) + "-" + id + ".epub"
+	filename := entryFilename(title, e.ID)
 	return CatalogItem{
 		ID:           id,
 		Title:        rowTitle,
 		Subtitle:     subtitle,
+		Author:       author,
 		DetailAuthor: author,
 		EntryIDs:     id,
 		Summary:      summary,
@@ -396,6 +370,54 @@ func (b *Builder) entryItem(e miniflux.Entry, cfg config.Config, now time.Time) 
 		Filename:     filename,
 		Meta:         &ItemMeta{ItemType: "entry", ItemID: id, EntryIDs: id},
 	}
+}
+
+func digestRowTitle(itemID, categoryTitle string, cfg config.Config, now time.Time) string {
+	if itemID == "today" || itemID == "digest" {
+		return "Today's Digest · " + shortDate(now, cfg)
+	}
+	short := categoryTitle
+	if len([]rune(short)) > 20 {
+		short = truncateRunes(short, 19) + "…"
+	}
+	return short + " · " + shortDate(now, cfg)
+}
+
+func entryRowTitle(title string) string {
+	title = strings.Join(strings.Fields(title), " ")
+	if len([]rune(title)) > 36 {
+		title = truncateRunes(title, 35) + "…"
+	}
+	return title
+}
+
+func digestFilename(itemID, categoryTitle string, cfg config.Config, now time.Time) string {
+	date := dateStamp(now, cfg)
+	if itemID == "today" || itemID == "digest" {
+		if cfg.Digest.DatedFilenames {
+			return "todays-digest-" + date + ".epub"
+		}
+		return "today.epub"
+	}
+	if cfg.Digest.DatedFilenames {
+		return slug(categoryTitle) + "-digest-" + date + ".epub"
+	}
+	return slug(itemID) + ".epub"
+}
+
+func entryFilename(title string, id int64) string {
+	return slug(title) + "-" + strconv.FormatInt(id, 10) + ".epub"
+}
+
+func entryCreator(e miniflux.Entry) string {
+	author := strings.TrimSpace(e.Author)
+	if author == "" {
+		author = strings.TrimSpace(e.FeedTitle)
+	}
+	if author == "" {
+		author = "Miniflux"
+	}
+	return author
 }
 
 func applyCachedDigest(item *CatalogItem, meta cacheMeta) {

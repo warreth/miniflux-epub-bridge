@@ -465,7 +465,10 @@ func ncxXML(book *model.Book, p *plan, bookID string) string {
 }
 
 func opfXML(book *model.Book, p *plan, bookID string, modified time.Time) string {
-	title := book.Title
+	title := book.MetadataTitle
+	if title == "" {
+		title = book.Title
+	}
 	if title == "" {
 		title = "Miniflux Digest"
 	}
@@ -479,6 +482,9 @@ func opfXML(book *model.Book, p *plan, bookID string, modified time.Time) string
 	b.WriteString(`<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">` + "\n")
 	fmt.Fprintf(&b, `<dc:identifier id="pub-id">urn:uuid:%s</dc:identifier>`+"\n", bookID)
 	fmt.Fprintf(&b, `<dc:title>%s</dc:title>`+"\n", esc(title))
+	if book.Creator != "" {
+		fmt.Fprintf(&b, `<dc:creator>%s</dc:creator>`+"\n", esc(book.Creator))
+	}
 	fmt.Fprintf(&b, `<dc:language>%s</dc:language>`+"\n", esc(lang))
 	fmt.Fprintf(&b, `<dc:date>%s</dc:date>`+"\n", book.Date.Format("2006-01-02"))
 	fmt.Fprintf(&b, `<meta property="dcterms:modified">%s</meta>`+"\n", modified.UTC().Format("2006-01-02T15:04:05Z"))

@@ -230,6 +230,30 @@ func TestListsAndCatalog(t *testing.T) {
 		t.Errorf("today subtitle = %+v", item)
 	}
 
+	resp = h.get(t, "/api/catalog?list=category-1&page=1&limit=8", "secret-token")
+	var category struct {
+		Items []struct {
+			ID       string `json:"id"`
+			Title    string `json:"title"`
+			Author   string `json:"author"`
+			Filename string `json:"filename"`
+		} `json:"items"`
+	}
+	category = decodeJSON[struct {
+		Items []struct {
+			ID       string `json:"id"`
+			Title    string `json:"title"`
+			Author   string `json:"author"`
+			Filename string `json:"filename"`
+		} `json:"items"`
+	}](t, resp)
+	if len(category.Items) != 1 || category.Items[0].ID != "category-1" ||
+		!strings.HasPrefix(category.Items[0].Title, "Tech ·") ||
+		category.Items[0].Author != "Miniflux" ||
+		category.Items[0].Filename != "tech-digest-2026-12-11.epub" {
+		t.Fatalf("category catalog item = %+v", category.Items)
+	}
+
 	resp = h.get(t, "/api/catalog?list=unread&page=1&limit=2", "secret-token")
 	page1 := decodeJSON[struct {
 		Items []struct {
@@ -314,10 +338,21 @@ func TestEPUBRoutesAndMarkRead(t *testing.T) {
 		t.Fatalf("unknown item status = %d", resp.StatusCode)
 	}
 	resp.Body.Close()
+	resp = h.get(t, "/api/epub/999999.epub", "secret-token")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown numeric status = %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+	resp = h.get(t, "/api/epub/category/999.epub", "secret-token")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown category status = %d", resp.StatusCode)
+	}
+	resp.Body.Close()
 
-	// An unfinished book never marks anything.
+	// An unfinished book never marks anything, and finished/percent fields
+	// cannot bypass the end_percent gate.
 	resp = h.postJSON(t, "/api/mark-read", map[string]any{
-		"item_type": "digest", "item_id": "today", "entry_ids": "101,102", "end_percent": "42", "event_id": "e1",
+		"item_type": "digest", "item_id": "today", "entry_ids": "101,102", "end_percent": "42", "event_id": "e1", "finished": true, "percent": "100",
 	}, "secret-token")
 	result := decodeJSON[struct {
 		OK      bool   `json:"ok"`
@@ -330,6 +365,25 @@ func TestEPUBRoutesAndMarkRead(t *testing.T) {
 	if h.fake.MarkReadTimes() != 0 {
 		t.Fatal("unfinished book marked entries")
 	}
+
+	resp = h.postJSON(t, "/api/mark-read", map[string]any{
+		"item_type": "entry", "item_id": "103", "percent": "100", "event_id": "percent-only",
+	}, "secret-token")
+	percentOnly := decodeJSON[struct {
+		Marked  int    `json:"marked"`
+		Skipped string `json:"skipped"`
+	}](t, resp)
+	if percentOnly.Marked != 0 || percentOnly.Skipped != "not finished" {
+		t.Fatalf("percent-only marked entries: %+v", percentOnly)
+	}
+
+	resp = h.postJSON(t, "/api/mark-read", map[string]any{
+		"item_type": "entry", "item_id": "999999", "end_percent": "100",
+	}, "secret-token")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown mark-read status = %d", resp.StatusCode)
+	}
+	resp.Body.Close()
 
 	resp = h.postJSON(t, "/api/mark-read", map[string]any{
 		"item_type": "digest", "item_id": "today", "entry_ids": "101,102", "end_percent": "100", "event_id": "e2",

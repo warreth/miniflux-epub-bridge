@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/warreth/miniflux-epub-bridge/internal/config"
@@ -16,7 +16,11 @@ import (
 	"github.com/warreth/miniflux-epub-bridge/internal/state"
 )
 
-const maxTotalPieces = 120
+const (
+	maxTotalPieces  = 120
+	epubCacheFormat = 2
+	expandWorkers   = 4
+)
 
 // EPUBResult is a ready download.
 type EPUBResult struct {
@@ -44,6 +48,7 @@ type cacheMeta struct {
 	Minutes     int       `json:"minutes"`
 	GeneratedAt time.Time `json:"generated_at"`
 	Pieces      int       `json:"pieces"`
+	Format      int       `json:"format"`
 }
 
 // GetEPUB returns a cached or freshly built EPUB for a device item id.
@@ -95,12 +100,16 @@ func (b *Builder) GetEPUB(ctx context.Context, api miniflux.API, cfg config.Conf
 		return nil, err
 	}
 	report.Duration = time.Since(started)
-	filename := b.filenameFor(kind, canonical, id, book, categoryTitle, cfg, now)
+	filename := entryFilename(book.Title, id)
+	if kind == "digest" {
+		filename = digestFilename(canonical, categoryTitle, cfg, now)
+	}
 	meta := cacheMeta{
 		ItemID: canonical, ItemType: kind, Title: book.Title, Filename: filename,
 		Category: categoryTitle, Fingerprint: cfg.Fingerprint(), Date: dateStamp(now, cfg),
 		EntryIDs: report.entryIDs, EntryCount: report.Entries, FeedCount: len(book.Sections),
 		Minutes: book.TotalMinutes, GeneratedAt: now.UTC(), Pieces: report.Pieces,
+		Format: epubCacheFormat,
 	}
 	if err := b.writeCache(canonical, data, meta); err != nil {
 		// A cache failure must not lose a good digest.
@@ -135,7 +144,7 @@ func (b *Builder) cacheMeta(itemID, kind string, cfg config.Config, now time.Tim
 	if !b.Cache.GetJSON("epub-meta", itemID, 0, &meta) {
 		return meta, false
 	}
-	if meta.Fingerprint != cfg.Fingerprint() || meta.ItemID != itemID || meta.ItemType != kind {
+	if meta.Fingerprint != cfg.Fingerprint() || meta.ItemID != itemID || meta.ItemType != kind || meta.Format != epubCacheFormat {
 		return meta, false
 	}
 	if kind == "digest" {
@@ -237,6 +246,12 @@ func (b *Builder) buildBook(ctx context.Context, api miniflux.API, cfg config.Co
 	}
 	if kind == "digest" {
 		book.Title = bookTitleFor(canonical, categoryTitle)
+		book.MetadataTitle = digestRowTitle(canonical, categoryTitle, cfg, now)
+		book.Creator = "Miniflux"
+	} else {
+		e := entries[0]
+		book.MetadataTitle = entryRowTitle(e.Title)
+		book.Creator = entryCreator(e)
 	}
 
 	sectionIndex := map[string]int{}
@@ -324,16 +339,43 @@ func (b *Builder) buildItem(ctx context.Context, api miniflux.API, cfg config.Co
 		if len(links) > 0 {
 			item.Expanded = true
 			report.Expanded++
-			for _, link := range links {
-				if report.Pieces >= maxTotalPieces {
-					report.addNote(fmt.Sprintf("Stopped at %d chapters to keep the EPUB manageable.", maxTotalPieces))
-					break
-				}
-				piece := b.linkPiece(ctx, cfg, link, report)
-				item.Pieces = append(item.Pieces, piece)
+			room := maxTotalPieces - report.Pieces
+			if room <= 0 {
+				report.addNote(fmt.Sprintf("Stopped at %d chapters to keep the EPUB manageable.", maxTotalPieces))
+				return item
+			}
+			if len(links) > room {
+				links = links[:room]
+				report.addNote(fmt.Sprintf("Stopped at %d chapters to keep the EPUB manageable.", maxTotalPieces))
+			}
+			pieces := make([]model.Piece, len(links))
+			locals := make([]*Report, len(links))
+			var wg sync.WaitGroup
+			workers := make(chan struct{}, expandWorkers)
+			for i := range links {
+				wg.Add(1)
+				go func(i int) {
+					defer wg.Done()
+					workers <- struct{}{}
+					defer func() { <-workers }()
+					local := &Report{Notes: []string{}}
+					pieces[i] = b.linkPiece(ctx, cfg, links[i], local)
+					locals[i] = local
+				}(i)
+			}
+			wg.Wait()
+			for i := range pieces {
+				item.Pieces = append(item.Pieces, pieces[i])
 				report.Pieces++
-				if piece.Placeholder == "" {
+				if pieces[i].Placeholder == "" {
 					report.ExpandedLinks++
+				}
+				if local := locals[i]; local != nil {
+					report.SkippedLinks += local.SkippedLinks
+					report.Images += local.Images
+					for _, note := range local.Notes {
+						report.addNote(note)
+					}
 				}
 			}
 			return item
@@ -432,25 +474,6 @@ func (b *Builder) cleanArticle(ctx context.Context, cfg config.Config, fragment,
 func needsFullContent(content string) bool {
 	text := extract.PlainText(content)
 	return len([]rune(text)) < 400
-}
-
-func (b *Builder) filenameFor(kind, canonical string, id int64, book *model.Book, categoryTitle string, cfg config.Config, now time.Time) string {
-	date := dateStamp(now, cfg)
-	switch kind {
-	case "digest":
-		if canonical == "today" {
-			if cfg.Digest.DatedFilenames {
-				return "todays-digest-" + date + ".epub"
-			}
-			return "today.epub"
-		}
-		if cfg.Digest.DatedFilenames {
-			return slug(categoryTitle) + "-digest-" + date + ".epub"
-		}
-		return slug(canonical) + ".epub"
-	default:
-		return slug(book.Title) + "-" + strconv.FormatInt(id, 10) + ".epub"
-	}
 }
 
 func (b *Builder) logBuild(cfg config.Config, meta cacheMeta, report *Report) {

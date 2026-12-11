@@ -13,7 +13,7 @@ The bridge runs on your network. It collects unread articles, builds a digest, a
 - Serves single unread articles and your **Starred** items.
 - Expands link roundups such as **Hacker News Daily** and **Bubbles Weekly** into one chapter per story.
 - Fetches the full article for summary-only feeds such as **Quanta Magazine**.
-- Prepares images for the Xteink X4 and adds an optional QR code footer.
+- Adds optional reader-sized images and a QR code footer. Enable images in EPUB settings.
 - Marks articles read in Miniflux when you finish a book.
 - Provides an OPDS link for KOReader and other e-readers.
 

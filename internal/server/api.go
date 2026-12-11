@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/warreth/miniflux-epub-bridge/internal/digest"
+	"github.com/warreth/miniflux-epub-bridge/internal/miniflux"
 )
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -91,10 +92,6 @@ func (s *Server) handleMarkRead(w http.ResponseWriter, r *http.Request) {
 		req.ItemID = firstValue(r, "item_id")
 		req.EntryIDs = firstValue(r, "entry_ids")
 		req.EventID = firstValue(r, "event_id")
-		req.Finished = parseBool(firstValue(r, "finished"))
-		if v := firstValue(r, "percent"); v != "" {
-			req.Percent = json.RawMessage(strconv.Quote(v))
-		}
 		if v := firstValue(r, "end_percent"); v != "" {
 			req.EndPercent = json.RawMessage(strconv.Quote(v))
 		}
@@ -107,7 +104,7 @@ func (s *Server) handleMarkRead(w http.ResponseWriter, r *http.Request) {
 	result, err := s.Builder.MarkRead(ctx, s.apiFor(cfg), cfg, req)
 	if err != nil {
 		switch {
-		case errors.Is(err, digest.ErrUnknownItem):
+		case errors.Is(err, digest.ErrUnknownItem), errors.Is(err, miniflux.ErrNotFound):
 			writeAPIError(w, http.StatusNotFound, "unknown digest or article")
 		default:
 			writeAPIError(w, http.StatusBadGateway, minifluxError(err))
@@ -157,7 +154,7 @@ func (s *Server) serveEPUB(w http.ResponseWriter, r *http.Request, itemID string
 		switch {
 		case errors.Is(err, digest.ErrNoContent):
 			writeAPIError(w, http.StatusNotFound, "no unread articles for this item")
-		case errors.Is(err, digest.ErrUnknownItem):
+		case errors.Is(err, digest.ErrUnknownItem), errors.Is(err, digest.ErrUnknownList), errors.Is(err, miniflux.ErrNotFound):
 			writeAPIError(w, http.StatusNotFound, "unknown digest or article")
 		default:
 			writeAPIError(w, http.StatusBadGateway, minifluxError(err))

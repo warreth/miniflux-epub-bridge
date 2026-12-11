@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test
+        run: go test ./...
+      - name: Vet
+        run: go vet ./...
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t miniflux-epub-bridge .
+      - name: Smoke test zero-env container
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/mock-miniflux.py 18081 & MOCK_PID=$!
+          trap 'kill "$MOCK_PID" >/dev/null 2>&1 || true' EXIT
+          DATA="$RUNNER_TEMP/bridge-data"
+          mkdir -p "$DATA"
+          docker run -d --name bridge-ci --network host -v "$DATA:/data" miniflux-epub-bridge
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/setup > /tmp/setup.html; then break; fi
+            sleep 1
+          done
+          grep -q "First run" /tmp/setup.html
+          code=$(curl -s -o /tmp/setup-post -w '%{http_code}' -X POST http://127.0.0.1:8080/setup \
+            -H 'Content-Type: application/x-www-form-urlencoded' \
+            --data-urlencode 'miniflux_url=http://127.0.0.1:18081' \
+            --data-urlencode 'api_key=ci-key' \
+            --data-urlencode 'password=ci-password' \
+            --data-urlencode 'password_confirm=ci-password')
+          test "$code" = "303"
+          sudo test -s "$DATA/config.json"
+          TOKEN=$(sudo python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["bridge"]["token"])' "$DATA/config.json")
+          test -n "$TOKEN"
+          curl -fsS -H "X-Bridge-Token: $TOKEN" http://127.0.0.1:8080/api/health > /tmp/health.json
+          python3 -c 'import json; d=json.load(open("/tmp/health.json")); assert d["status"]=="ok" and d["miniflux_connected"] is True and d["unread_count"]==0, d'
+          docker restart bridge-ci
+          for i in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://127.0.0.1:8080/login; then break; fi
+            sleep 1
+          done
+          curl -fsS -o /dev/null http://127.0.0.1:8080/login
+          sudo test -s "$DATA/config.json"
+          RESET=$(docker exec bridge-ci /bridge --reset-password)
+          echo "$RESET"
+          NEWPASS=$(printf '%s\n' "$RESET" | sed -n 's/^New password: //p')
+          test -n "$NEWPASS"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/login --data-urlencode "password=$NEWPASS")
+          test "$code" = "303"
+          echo "Docker smoke test passed"
+      - name: Container logs
+        if: failure()
+        run: docker logs bridge-ci || true
+      - name: Cleanup
+        if: always()
+        run: docker rm -f bridge-ci || true

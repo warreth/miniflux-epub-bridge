@@ -243,6 +243,13 @@ func TestBuildTodayWithExpansionAndFullContent(t *testing.T) {
 	if !strings.Contains(allHTML, "This Bubbles story is short") {
 		t.Error("Bubbles story missing")
 	}
+	opf := string(readZipFile(t, zr, "OEBPS/content.opf"))
+	if !strings.Contains(opf, `<dc:title>Today&#39;s Digest · Dec 11</dc:title>`) {
+		t.Errorf("EPUB title does not match the catalog row: %s", opf)
+	}
+	if !strings.Contains(opf, `<dc:creator>Miniflux</dc:creator>`) {
+		t.Errorf("EPUB creator missing from digest metadata: %s", opf)
+	}
 	css := string(readZipFile(t, zr, "OEBPS/style.css"))
 	for _, want := range []string{"white-space: pre-wrap", "border-left: 3px solid", "max-width: 100%", "hyphens: auto"} {
 		if !strings.Contains(css, want) {
@@ -425,13 +432,25 @@ func TestMarkReadResolutionAndModes(t *testing.T) {
 	// Empty type with a numeric id comes from search downloads.
 	rig.fake.Marked = nil
 	res, err = rig.builder.MarkRead(ctx, rig.fake, rig.cfg, MarkReadRequest{
-		ItemID: "105", EndPercent: jsonNumber("100"),
+		ItemID: "103", EndPercent: jsonNumber("100"),
 	})
 	if err != nil || res.Marked != 1 {
 		t.Fatalf("numeric = %+v err=%v", res, err)
 	}
-	if ids := rig.fake.LastMarked(); len(ids) != 1 || ids[0] != 105 {
+	if ids := rig.fake.LastMarked(); len(ids) != 1 || ids[0] != 103 {
 		t.Errorf("numeric marked = %v", ids)
+	}
+	if _, err := rig.builder.MarkRead(ctx, rig.fake, rig.cfg, MarkReadRequest{
+		ItemID: "999999", EndPercent: jsonNumber("100"),
+	}); err == nil {
+		t.Error("unknown numeric entry did not error")
+	}
+	// Finished or generic percent fields must not bypass the end_percent gate.
+	notFinished, err = rig.builder.MarkRead(ctx, rig.fake, rig.cfg, MarkReadRequest{
+		ItemType: "entry", ItemID: "103", EndPercent: jsonNumber("1"),
+	})
+	if err != nil || notFinished.Skipped != "not finished" {
+		t.Fatalf("bad finished gate = %+v err=%v", notFinished, err)
 	}
 
 	// Unknown digest with no stored entry list is an error.
@@ -457,6 +476,11 @@ func TestEntryDownloadAndOnDownload(t *testing.T) {
 	if !strings.Contains(all, "How snow insects survive freezing") {
 		t.Errorf("overview missing title: %s", all)
 	}
+	opf := string(readZipFile(t, zr, "OEBPS/content.opf"))
+	if !strings.Contains(opf, `<dc:title>How snow insects survive freezing</dc:title>`) ||
+		!strings.Contains(opf, `<dc:creator>Quanta Magazine</dc:creator>`) {
+		t.Errorf("entry metadata mismatch: %s", opf)
+	}
 	if len(rig.fake.Marked) != 0 {
 		// Default mode is on_finish; markOnDownload=true is a no-op.
 		t.Errorf("on_finish marked on download: %v", rig.fake.Marked)
@@ -469,5 +493,73 @@ func TestEntryDownloadAndOnDownload(t *testing.T) {
 	}
 	if ids := rig.fake.LastMarked(); len(ids) != 1 || ids[0] != 103 {
 		t.Errorf("on download marked = %v", ids)
+	}
+}
+
+func TestLinkExpansionUsesBoundedWorkers(t *testing.T) {
+	var active int32
+	var maxActive int32
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		now := atomic.AddInt32(&active, 1)
+		for {
+			old := atomic.LoadInt32(&maxActive)
+			if now <= old || atomic.CompareAndSwapInt32(&maxActive, old, now) {
+				break
+			}
+		}
+		defer atomic.AddInt32(&active, -1)
+		time.Sleep(150 * time.Millisecond)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprintf(w, `<!doctype html><html><head><title>%s</title></head><body><article>
+<h1>%s</h1><p>This article has enough words for readability to keep it. It covers feeds, readers and the bridge in a few useful sentences.</p>
+<p>A second paragraph makes the extraction reliable and gives the chapter a sensible reading time for the test.</p></article></body></html>`, r.URL.Path, r.URL.Path)
+	}
+	ts := httptest.NewServer(http.HandlerFunc(handler))
+	t.Cleanup(ts.Close)
+
+	fake := testutil.NewFake()
+	fake.EntryList = []miniflux.Entry{{
+		ID: 1, Title: "Roundup", URL: "https://aggregator.example/roundup",
+		Content: fmt.Sprintf(`<a href="%s/slow-a">First story with a useful title</a>
+<a href="%s/slow-b">Second story with a useful title</a>
+<a href="%s/slow-c">Third story with a useful title</a>`, ts.URL, ts.URL, ts.URL),
+		FeedID: 1, FeedTitle: "Roundup", PublishedAt: testNow,
+	}}
+	cfg := config.Defaults()
+	cfg.Miniflux.URL = "http://miniflux.test"
+	cfg.Miniflux.APIKey = "key"
+	cfg.Access.LoginDisabled = true
+	cfg.Digest.IncludeImages = false
+	cfg.Feeds = map[int64]config.Feed{1: {Include: true, Expand: true}}
+	dir := t.TempDir()
+	cache, err := extract.NewCache(dir + "/cache")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := state.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := New(cache, extract.NewFetcher(cache), st)
+	b.Now = func() time.Time { return testNow }
+	res, err := b.GetEPUB(context.Background(), fake, *cfg, "1", true, false)
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(res.Data), int64(len(res.Data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chapters := 0
+	for _, f := range zr.File {
+		if strings.HasPrefix(f.Name, "OEBPS/ch") {
+			chapters++
+		}
+	}
+	if chapters != 4 {
+		t.Fatalf("chapters = %d, want 4", chapters)
+	}
+	if got := atomic.LoadInt32(&maxActive); got < 2 || got > expandWorkers {
+		t.Fatalf("max concurrent link fetches = %d, want 2..%d", got, expandWorkers)
 	}
 }

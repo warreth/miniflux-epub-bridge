@@ -74,6 +74,9 @@ type API interface {
 // ErrNotSupported is returned when a Miniflux server lacks an endpoint.
 var ErrNotSupported = errors.New("miniflux endpoint not supported")
 
+// ErrNotFound is returned when an entry no longer exists in Miniflux.
+var ErrNotFound = errors.New("miniflux entry not found")
+
 // Client talks to a real Miniflux instance.
 type Client struct {
 	baseURL string
@@ -185,6 +188,9 @@ func (c *Client) Entries(ctx context.Context, q EntryQuery) ([]Entry, int, error
 func (c *Client) Entry(ctx context.Context, id int64) (Entry, error) {
 	e, err := c.api.EntryContext(ctx, id)
 	if err != nil {
+		if errors.Is(err, client.ErrNotFound) {
+			return Entry{}, ErrNotFound
+		}
 		return Entry{}, wrapErr(err)
 	}
 	return normalizeEntry(e), nil

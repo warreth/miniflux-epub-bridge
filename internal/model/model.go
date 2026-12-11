@@ -5,16 +5,18 @@ import "time"
 
 // Book is one generated EPUB.
 type Book struct {
-	Title        string
-	Subtitle     string
-	Language     string
-	Date         time.Time
-	GeneratedAt  time.Time
-	Sections     []Section
-	TotalMinutes int
-	ItemType     string
-	ItemID       string
-	Note         string
+	Title         string
+	MetadataTitle string
+	Creator       string
+	Subtitle      string
+	Language      string
+	Date          time.Time
+	GeneratedAt   time.Time
+	Sections      []Section
+	TotalMinutes  int
+	ItemType      string
+	ItemID        string
+	Note          string
 }
 
 // Section groups items by feed.

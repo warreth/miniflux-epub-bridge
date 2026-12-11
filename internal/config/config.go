@@ -102,7 +102,7 @@ func Defaults() *Config {
 			MaxEntries:     25,
 			MaxAge:         "24h",
 			MarkReadMode:   MarkReadOnFinish,
-			IncludeImages:  true,
+			IncludeImages:  false,
 			IncludeQR:      true,
 			DatedFilenames: true,
 			ScheduleTime:   "06:30",

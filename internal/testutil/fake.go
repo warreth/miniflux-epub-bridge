@@ -111,7 +111,7 @@ func (f *Fake) Entry(ctx context.Context, id int64) (miniflux.Entry, error) {
 			return e, nil
 		}
 	}
-	return miniflux.Entry{}, errors.New("entry not found")
+	return miniflux.Entry{}, miniflux.ErrNotFound
 }
 
 func (f *Fake) RefreshContent(ctx context.Context, id int64) (miniflux.Entry, error) {
@@ -130,7 +130,7 @@ func (f *Fake) RefreshContent(ctx context.Context, id int64) (miniflux.Entry, er
 			return f.EntryList[i], nil
 		}
 	}
-	return miniflux.Entry{}, errors.New("entry not found")
+	return miniflux.Entry{}, miniflux.ErrNotFound
 }
 
 func (f *Fake) MarkRead(ctx context.Context, ids []int64) error {

@@ -3,6 +3,7 @@ package digest
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -18,11 +19,9 @@ type MarkReadRequest struct {
 	ItemType   string          `json:"item_type"`
 	ItemID     string          `json:"item_id"`
 	EntryIDs   string          `json:"entry_ids"`
-	Percent    json.RawMessage `json:"percent,omitempty"`
 	EndPercent json.RawMessage `json:"end_percent,omitempty"`
 	Progress   json.RawMessage `json:"progress,omitempty"`
 	EventID    string          `json:"event_id,omitempty"`
-	Finished   bool            `json:"finished,omitempty"`
 	Source     string          `json:"-"`
 }
 
@@ -59,7 +58,7 @@ func (b *Builder) MarkRead(ctx context.Context, api miniflux.API, cfg config.Con
 		result.Skipped = "duplicate event"
 		return result, nil
 	}
-	ids, digestID, err := b.resolveMarkIDs(req)
+	ids, digestID, err := b.resolveMarkIDs(ctx, api, req)
 	if err != nil {
 		return result, err
 	}
@@ -103,8 +102,11 @@ func (b *Builder) MarkRead(ctx context.Context, api miniflux.API, cfg config.Con
 	return result, nil
 }
 
-func (b *Builder) resolveMarkIDs(req MarkReadRequest) ([]int64, string, error) {
+func (b *Builder) resolveMarkIDs(ctx context.Context, api miniflux.API, req MarkReadRequest) ([]int64, string, error) {
 	itemID := strings.TrimSpace(req.ItemID)
+	if strings.EqualFold(itemID, "digest") {
+		itemID = "today"
+	}
 	itemType := strings.ToLower(strings.TrimSpace(req.ItemType))
 	isDigest := itemType == "digest"
 	if itemType == "" {
@@ -138,6 +140,12 @@ func (b *Builder) resolveMarkIDs(req MarkReadRequest) ([]int64, string, error) {
 	n, err := strconv.ParseInt(itemID, 10, 64)
 	if err != nil || n <= 0 {
 		return nil, "", ErrUnknownItem
+	}
+	if _, err := api.Entry(ctx, n); err != nil {
+		if errors.Is(err, miniflux.ErrNotFound) {
+			return nil, "", ErrUnknownItem
+		}
+		return nil, "", err
 	}
 	return []int64{n}, "", nil
 }
@@ -173,16 +181,14 @@ func (b *Builder) rememberEvent(id string) {
 }
 
 func isFinished(req MarkReadRequest) bool {
-	if req.Finished {
-		return true
-	}
-	for _, raw := range []json.RawMessage{req.EndPercent, req.Progress, req.Percent} {
+	for _, raw := range []json.RawMessage{req.EndPercent, req.Progress} {
 		if len(raw) == 0 {
 			continue
 		}
 		if n, ok := percentValue(raw); ok {
 			return n == 100
 		}
+		return false
 	}
 	return false
 }
