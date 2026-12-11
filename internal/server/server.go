@@ -2,7 +2,6 @@
 package server
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -535,6 +534,3 @@ func clientIP(r *http.Request) string {
 	}
 	return host
 }
-
-// ensure context is used to keep go vet quiet for helpers in this file.
-var _ = context.Background

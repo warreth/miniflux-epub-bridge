@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"time"
@@ -130,6 +129,3 @@ func atomicWrite(path string, raw []byte) error {
 	}
 	return os.Rename(name, path)
 }
-
-// ErrCache is returned when a cache directory cannot be prepared.
-var ErrCache = errors.New("cache unavailable")
