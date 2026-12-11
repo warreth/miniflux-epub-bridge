@@ -29,7 +29,7 @@ The bridge runs on your network. It collects unread articles, builds a digest, a
 ```yaml
 services:
   miniflux-epub:
-    build: .
+    image: ghcr.io/warreth/miniflux-epub-bridge:latest
     container_name: miniflux-epub
     ports:
       - "8080:8080"
@@ -38,12 +38,14 @@ services:
     restart: unless-stopped
 ```
 
+Save the snippet as `docker-compose.yml`, then start the bridge:
+
 ```bash
-git clone https://github.com/warreth/miniflux-epub-bridge.git
-cd miniflux-epub-bridge
 mkdir -p data
-docker compose up -d --build
+docker compose up -d
 ```
+
+The image is published to the GitHub Container Registry with every release, for both amd64 and arm64 machines. No local build is needed.
 
 Open `http://<server-address>:8080` from a device on your network. The first-run page asks for your Miniflux URL and API key, checks the connection, and sets up the bridge.
 
@@ -89,8 +91,8 @@ docker exec miniflux-epub /bridge --reset-password
 - **Update the bridge**:
 
 ```bash
-git pull
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
 - **View logs**:

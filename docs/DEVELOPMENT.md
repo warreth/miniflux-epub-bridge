@@ -38,6 +38,14 @@ go test -tags=live -timeout 20m ./internal/livetest -v
 
 ## Docker
 
+Every GitHub release runs `.github/workflows/publish-container.yml`, which
+builds a multi-arch image (`linux/amd64`, `linux/arm64`) and pushes it to
+`ghcr.io/warreth/miniflux-epub-bridge` with the release version, the
+`major.minor` tag, and `latest`. The checked-in `docker-compose.yml` runs that
+published image, so users never build anything locally.
+
+To try a local build instead:
+
 ```bash
 docker build -t miniflux-epub-bridge .
 docker run --rm -p 8080:8080 -v "$PWD/data:/data" miniflux-epub-bridge

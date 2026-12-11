@@ -1,6 +1,6 @@
 services:
   miniflux-epub:
-    build: .
+    image: ghcr.io/warreth/miniflux-epub-bridge:latest
     container_name: miniflux-epub
     ports:
       - "8080:8080"
