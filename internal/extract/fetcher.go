@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"testing"
 	"time"
 
 	readability "codeberg.org/readeck/go-readability"
@@ -68,13 +69,39 @@ type Fetcher struct {
 	client *http.Client
 	sem    chan struct{}
 	cache  *Cache
+	policy *dialPolicy
 }
 
-// NewFetcher returns a fetcher with a 4-request concurrency cap.
+// NewFetcher returns a fetcher with a 4-request concurrency cap. Outbound
+// dials reject non-public addresses (see dialPolicy).
 func NewFetcher(cache *Cache) *Fetcher {
+	return newFetcher(cache, false)
+}
+
+// NewTestFetcher is like NewFetcher but allows dials to private/loopback
+// addresses, so tests can use httptest servers on 127.0.0.1. It panics
+// outside a test binary and is not referenced by production wiring, config,
+// flags, or the UI.
+func NewTestFetcher(cache *Cache) *Fetcher {
+	if !testing.Testing() {
+		panic("extract.NewTestFetcher must only be used in tests")
+	}
+	return newFetcher(cache, true)
+}
+
+func newFetcher(cache *Cache, allowPrivate bool) *Fetcher {
+	policy := defaultDialPolicy(allowPrivate)
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	// Ignore HTTP(S)_PROXY from the environment: with a proxy set, the
+	// transport would dial the proxy and let it resolve the origin host,
+	// bypassing the SSRF dial policy above.
+	transport.Proxy = nil
+	transport.DialContext = policy.dialContext
+	transport.DialTLSContext = nil // TLS handshake follows DialContext, keeping the URL hostname for ServerName
 	return &Fetcher{
 		client: &http.Client{
-			Timeout: 8 * time.Second,
+			Transport: transport,
+			Timeout:   8 * time.Second,
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				if len(via) >= 8 {
 					return errors.New("too many redirects")
@@ -82,8 +109,9 @@ func NewFetcher(cache *Cache) *Fetcher {
 				return nil
 			},
 		},
-		sem:   make(chan struct{}, 4),
-		cache: cache,
+		sem:    make(chan struct{}, 4),
+		cache:  cache,
+		policy: policy,
 	}
 }
 
@@ -122,6 +150,9 @@ func (f *Fetcher) get(ctx context.Context, rawURL string, limit int64, wantHTML 
 	req.Header.Set("Accept-Language", "en-US,en;q=0.8")
 	resp, err := f.client.Do(req)
 	if err != nil {
+		if errors.Is(err, errBlockedAddress) {
+			return nil, fail("The link is blocked because it points to a non-public address.", err)
+		}
 		var ne net.Error
 		if errors.As(err, &ne) && ne.Timeout() {
 			return nil, fail("The link timed out.", err)

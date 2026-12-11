@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -356,22 +357,91 @@ func (s *Server) webPOST(h http.HandlerFunc) http.HandlerFunc {
 }
 
 func sameOrigin(r *http.Request) bool {
-	origin := r.Header.Get("Origin")
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
 	if origin == "" {
 		return true
 	}
-	u, err := url.Parse(origin)
-	if err != nil {
+	if strings.EqualFold(origin, "null") {
 		return false
 	}
-	return strings.EqualFold(u.Host, r.Host) || strings.EqualFold(u.Hostname(), hostOnly(r.Host))
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	originHostname, originPort, ok := splitOriginHostPort(u.Host)
+	if !ok || originHostname == "" {
+		return false
+	}
+	originEffectivePort, ok := effectivePort(u.Scheme, originPort)
+	if !ok {
+		return false
+	}
+	hostScheme := externalScheme(r)
+	forwardedScheme := hostScheme
+	if _, known := requestScheme(r); !known {
+		// No TLS or valid X-Forwarded-Proto signal. A proxy that omits
+		// X-Forwarded-Proto still forwards the external host, so fall back
+		// to the Origin scheme for that candidate's implied port.
+		forwardedScheme = strings.ToLower(u.Scheme)
+	}
+	if originHostMatches(originHostname, originEffectivePort, hostScheme, r.Host) {
+		return true
+	}
+	// externalHost trusts X-Forwarded-Host, as externalURL already does.
+	// Callers must only expose the server behind a proxy that sets or
+	// strips that header.
+	if forwarded := externalHost(r); forwarded != "" && !strings.EqualFold(forwarded, r.Host) {
+		return originHostMatches(originHostname, originEffectivePort, forwardedScheme, forwarded)
+	}
+	return false
 }
 
-func hostOnly(host string) string {
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		return h
+func originHostMatches(originHostname, originEffectivePort, candidateScheme, candidate string) bool {
+	candidateHostname, candidatePort, ok := splitOriginHostPort(candidate)
+	if !ok || candidateHostname == "" {
+		return false
 	}
-	return host
+	candidateEffectivePort, ok := effectivePort(candidateScheme, candidatePort)
+	if !ok {
+		return false
+	}
+	return strings.EqualFold(candidateHostname, originHostname) && candidateEffectivePort == originEffectivePort
+}
+
+func splitOriginHostPort(host string) (string, string, bool) {
+	host = strings.TrimSpace(host)
+	if host == "" {
+		return "", "", false
+	}
+	if h, p, err := net.SplitHostPort(host); err == nil {
+		return h, p, true
+	}
+	h := host
+	if strings.HasPrefix(h, "[") && strings.HasSuffix(h, "]") {
+		h = h[1 : len(h)-1]
+	}
+	if h == "" {
+		return "", "", false
+	}
+	return h, "", true
+}
+
+func effectivePort(scheme, port string) (string, bool) {
+	if port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 0 || n > 65535 {
+			return "", false
+		}
+		return strconv.Itoa(n), true
+	}
+	switch strings.ToLower(scheme) {
+	case "http":
+		return "80", true
+	case "https":
+		return "443", true
+	default:
+		return "", true
+	}
 }
 
 func (s *Server) redirect(to string) http.HandlerFunc {
@@ -408,18 +478,24 @@ func (s *Server) externalURL(r *http.Request) string {
 	return externalScheme(r) + "://" + externalHost(r)
 }
 
-func externalScheme(r *http.Request) string {
+func requestScheme(r *http.Request) (string, bool) {
 	if r.TLS != nil {
-		return "https"
+		return "https", true
 	}
-	if proto := r.Header.Get("X-Forwarded-Proto"); proto != "" {
-		if i := strings.Index(proto, ","); i >= 0 {
-			proto = proto[:i]
-		}
-		proto = strings.TrimSpace(strings.ToLower(proto))
-		if proto == "https" || proto == "http" {
-			return proto
-		}
+	proto := r.Header.Get("X-Forwarded-Proto")
+	if i := strings.Index(proto, ","); i >= 0 {
+		proto = proto[:i]
+	}
+	proto = strings.TrimSpace(strings.ToLower(proto))
+	if proto == "https" || proto == "http" {
+		return proto, true
+	}
+	return "", false
+}
+
+func externalScheme(r *http.Request) string {
+	if scheme, ok := requestScheme(r); ok {
+		return scheme
 	}
 	return "http"
 }

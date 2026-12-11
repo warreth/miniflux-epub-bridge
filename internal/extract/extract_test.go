@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	_ "time/tzdata"
 )
 
 func readTestdata(t *testing.T, name string) []byte {
@@ -238,7 +239,7 @@ func TestArticleAndImagesPipeline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := NewFetcher(cache)
+	f := NewTestFetcher(cache)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	article, err := f.Article(ctx, ts.URL+"/page")
@@ -322,7 +323,7 @@ func TestFetchErrors(t *testing.T) {
 	}))
 	defer ts.Close()
 	cache, _ := NewCache(t.TempDir())
-	f := NewFetcher(cache)
+	f := NewTestFetcher(cache)
 	ctx := context.Background()
 	if _, err := f.Article(ctx, ts.URL+"/forbidden"); err == nil || !strings.Contains(ReasonOf(err), "blocked") {
 		t.Fatalf("forbidden reason = %q (%v)", ReasonOf(err), err)

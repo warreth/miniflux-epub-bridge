@@ -21,6 +21,7 @@ type Builder struct {
 	Now     func() time.Time
 
 	buildMu   sync.Mutex
+	markMu    sync.Mutex
 	dedupeMu  sync.Mutex
 	seenEvent map[string]time.Time
 }

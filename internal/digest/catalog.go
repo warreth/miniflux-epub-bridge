@@ -165,12 +165,12 @@ func (b *Builder) Lists(ctx context.Context, api miniflux.API, cfg config.Config
 			}
 		}
 	}
-	if cfg.Views.Unread {
-		resp.Lists = append(resp.Lists, List{
-			Type: "entry", Title: "Unread Articles",
-			URL: "/api/catalog?list=unread&page={page}&limit={limit}",
-		})
-	}
+	// Unread Articles is always included: the plugin contract requires it
+	// as the guaranteed discovery path even when the views toggle is off.
+	resp.Lists = append(resp.Lists, List{
+		Type: "entry", Title: "Unread Articles",
+		URL: "/api/catalog?list=unread&page={page}&limit={limit}",
+	})
 	if cfg.Views.Starred {
 		resp.Lists = append(resp.Lists, List{
 			Type: "entry", Title: "Starred",
@@ -223,7 +223,7 @@ func (b *Builder) Catalog(ctx context.Context, api miniflux.API, cfg config.Conf
 		}
 		catTitle := "Today's Digest"
 		item := b.digestItem("today", catTitle, entries, cfg, now)
-		if meta, ok := b.cachedDigestMeta("today", cfg, now); ok {
+		if meta, ok := b.cachedDigestMeta(ctx, api, "today", "", entries, cfg, now); ok {
 			applyCachedDigest(&item, meta)
 		}
 		return &CatalogResponse{Items: []CatalogItem{item}}, nil
@@ -255,7 +255,7 @@ func (b *Builder) Catalog(ctx context.Context, api miniflux.API, cfg config.Conf
 		}
 		item := b.digestItem("category-"+strconv.FormatInt(id, 10), title, entries, cfg, now)
 		item.DownloadURL = "/api/epub/category-" + strconv.FormatInt(id, 10) + ".epub"
-		if meta, ok := b.cachedDigestMeta("category-"+strconv.FormatInt(id, 10), cfg, now); ok {
+		if meta, ok := b.cachedDigestMeta(ctx, api, "category-"+strconv.FormatInt(id, 10), title, entries, cfg, now); ok {
 			applyCachedDigest(&item, meta)
 		}
 		return &CatalogResponse{Items: []CatalogItem{item}}, nil

@@ -149,7 +149,11 @@ func (s *Server) serveEPUB(w http.ResponseWriter, r *http.Request, itemID string
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Minute)
 	defer cancel()
-	res, err := s.Builder.GetEPUB(ctx, s.apiFor(cfg), cfg, itemID, false, true)
+	// Go's ServeMux also matches HEAD for GET patterns. A HEAD request
+	// only prepares the EPUB (headers/length); it is not a delivery, so
+	// it never records mark-on-download intent and never marks.
+	isHead := r.Method == http.MethodHead
+	res, err := s.Builder.GetEPUB(ctx, s.apiFor(cfg), cfg, itemID, false, !isHead)
 	if err != nil {
 		switch {
 		case errors.Is(err, digest.ErrNoContent):
@@ -161,7 +165,18 @@ func (s *Server) serveEPUB(w http.ResponseWriter, r *http.Request, itemID string
 		}
 		return
 	}
-	writeEPUBDownload(w, res)
+	if isHead {
+		setEPUBHeaders(w, res)
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	if err := writeEPUBDownload(w, res); err != nil {
+		// Client disconnected or the write failed part-way: not a delivery.
+		return
+	}
+	markCtx, markCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer markCancel()
+	s.Builder.MarkDelivered(markCtx, s.apiFor(cfg), cfg, res)
 }
 
 func firstValue(r *http.Request, key string) string {

@@ -18,7 +18,7 @@ import (
 
 const (
 	maxTotalPieces  = 120
-	epubCacheFormat = 2
+	epubCacheFormat = 3
 	expandWorkers   = 4
 )
 
@@ -32,41 +32,48 @@ type EPUBResult struct {
 	EntryIDs  []int64
 	FromCache bool
 	Marked    int
+
+	// markOnDownload records the caller's intent at preparation time.
+	// It never marks by itself: Builder.MarkDelivered must be called
+	// after the EPUB has been fully and successfully written.
+	markOnDownload bool
 }
 
 type cacheMeta struct {
-	ItemID      string    `json:"item_id"`
-	ItemType    string    `json:"item_type"`
-	Title       string    `json:"title"`
-	Filename    string    `json:"filename"`
-	Category    string    `json:"category,omitempty"`
-	Fingerprint string    `json:"fingerprint"`
-	Date        string    `json:"date"`
-	EntryIDs    []int64   `json:"entry_ids"`
-	EntryCount  int       `json:"entry_count"`
-	FeedCount   int       `json:"feed_count"`
-	Minutes     int       `json:"minutes"`
-	GeneratedAt time.Time `json:"generated_at"`
-	Pieces      int       `json:"pieces"`
-	Format      int       `json:"format"`
+	ItemID      string           `json:"item_id"`
+	ItemType    string           `json:"item_type"`
+	Title       string           `json:"title"`
+	Filename    string           `json:"filename"`
+	Category    string           `json:"category,omitempty"`
+	Fingerprint string           `json:"fingerprint"`
+	Date        string           `json:"date"`
+	EntryIDs    []int64          `json:"entry_ids"`
+	EntryCount  int              `json:"entry_count"`
+	FeedCount   int              `json:"feed_count"`
+	Minutes     int              `json:"minutes"`
+	GeneratedAt time.Time        `json:"generated_at"`
+	Pieces      int              `json:"pieces"`
+	Format      int              `json:"format"`
+	FeedTitles  map[int64]string `json:"feed_titles,omitempty"`
 }
 
 // GetEPUB returns a cached or freshly built EPUB for a device item id.
+// Preparing an EPUB (building, caching or ensuring state) is not a
+// delivery and never marks entries read. When markOnDownload is set the
+// caller records that intent and must call MarkDelivered only after the
+// EPUB has been fully and successfully written to the client.
 func (b *Builder) GetEPUB(ctx context.Context, api miniflux.API, cfg config.Config, rawID string, force, markOnDownload bool) (*EPUBResult, error) {
 	kind, id, canonical, ok := ParseItemID(rawID)
 	if !ok {
 		return nil, ErrUnknownItem
 	}
 	now := b.now()
-	if meta, data, valid := b.readCache(canonical, kind, cfg, now); valid && !force {
+	if meta, data, valid := b.readCacheValidated(ctx, api, canonical, kind, id, cfg, now, force); valid && !force {
 		b.ensureState(meta)
 		result := &EPUBResult{
 			Data: data, Filename: meta.Filename, Title: meta.Title,
 			ItemID: canonical, ItemType: meta.ItemType, EntryIDs: meta.EntryIDs,
-			FromCache: true,
-		}
-		if markOnDownload {
-			b.applyOnDownload(ctx, api, cfg, meta, result)
+			FromCache: true, markOnDownload: markOnDownload,
 		}
 		return result, nil
 	}
@@ -74,22 +81,19 @@ func (b *Builder) GetEPUB(ctx context.Context, api miniflux.API, cfg config.Conf
 	b.buildMu.Lock()
 	defer b.buildMu.Unlock()
 	// Another request may have built it while this one waited.
-	if meta, data, valid := b.readCache(canonical, kind, cfg, b.now()); valid && !force {
+	if meta, data, valid := b.readCacheValidated(ctx, api, canonical, kind, id, cfg, b.now(), force); valid && !force {
 		b.ensureState(meta)
 		result := &EPUBResult{
 			Data: data, Filename: meta.Filename, Title: meta.Title,
 			ItemID: canonical, ItemType: meta.ItemType, EntryIDs: meta.EntryIDs,
-			FromCache: true,
-		}
-		if markOnDownload {
-			b.applyOnDownload(ctx, api, cfg, meta, result)
+			FromCache: true, markOnDownload: markOnDownload,
 		}
 		return result, nil
 	}
 
 	started := time.Now()
 	report := &Report{Notes: []string{}}
-	book, categoryTitle, err := b.buildBook(ctx, api, cfg, kind, id, canonical, now, report)
+	book, categoryTitle, feedTitles, err := b.buildBook(ctx, api, cfg, kind, id, canonical, now, report)
 	if err != nil {
 		b.logError(cfg, canonical, "Build failed", err)
 		return nil, err
@@ -109,7 +113,7 @@ func (b *Builder) GetEPUB(ctx context.Context, api miniflux.API, cfg config.Conf
 		Category: categoryTitle, Fingerprint: cfg.Fingerprint(), Date: dateStamp(now, cfg),
 		EntryIDs: report.entryIDs, EntryCount: report.Entries, FeedCount: len(book.Sections),
 		Minutes: book.TotalMinutes, GeneratedAt: now.UTC(), Pieces: report.Pieces,
-		Format: epubCacheFormat,
+		Format: epubCacheFormat, FeedTitles: feedTitles,
 	}
 	if err := b.writeCache(canonical, data, meta); err != nil {
 		// A cache failure must not lose a good digest.
@@ -119,17 +123,196 @@ func (b *Builder) GetEPUB(ctx context.Context, api miniflux.API, cfg config.Conf
 	b.logBuild(cfg, meta, report)
 	result := &EPUBResult{
 		Data: data, Filename: filename, Title: book.Title, ItemID: canonical,
-		ItemType: kind, EntryIDs: report.entryIDs,
-	}
-	if markOnDownload {
-		b.applyOnDownload(ctx, api, cfg, meta, result)
+		ItemType: kind, EntryIDs: report.entryIDs, markOnDownload: markOnDownload,
 	}
 	return result, nil
 }
 
-func (b *Builder) readCache(itemID, kind string, cfg config.Config, now time.Time) (cacheMeta, []byte, bool) {
+// MarkDelivered records a successful delivery of res: it applies the
+// mark-on-download intent captured by GetEPUB, in MarkReadOnDownload
+// mode only. Call it only after res.Data has been fully written.
+// It is a no-op for results prepared without that intent (for example
+// pre-generation or HEAD preparation).
+func (b *Builder) MarkDelivered(ctx context.Context, api miniflux.API, cfg config.Config, res *EPUBResult) {
+	if res == nil || !res.markOnDownload {
+		return
+	}
+	meta := cacheMeta{
+		ItemID: res.ItemID, ItemType: res.ItemType, Title: res.Title, EntryIDs: res.EntryIDs,
+	}
+	b.markMu.Lock()
+	defer b.markMu.Unlock()
+	b.applyOnDownload(ctx, api, cfg, meta, res)
+}
+
+// nameSnapshot carries the live names a cached EPUB's metadata depends on:
+// the category title for category digests, the entry title for single
+// entries, and feed titles keyed by feed ID for the feeds that were
+// included when the EPUB was built. Entry IDs are deliberately absent, so
+// articles arriving later in the day do not invalidate a same-day digest.
+type nameSnapshot struct {
+	Category      string
+	HasCategory   bool
+	EntryTitle    string
+	HasEntryTitle bool
+	FeedTitles    map[int64]string
+}
+
+func normName(s string) string {
+	return strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
+}
+
+func effectiveFeedTitle(s string) string {
+	if t := normName(s); t != "" {
+		return t
+	}
+	return "Miniflux"
+}
+
+func effectiveCategoryTitle(s string) string {
+	// Mirror buildBook, which only falls back on an exactly empty name.
+	if s == "" {
+		return "Category"
+	}
+	return normName(s)
+}
+
+func effectiveEntryTitle(s string) string {
+	if t := normName(s); t != "" {
+		return t
+	}
+	return "Article"
+}
+
+// feedTitlesByID returns current feed titles by ID, ignoring lookup errors
+// so a transient failure falls back to entry-derived titles instead of
+// discarding an otherwise usable cache entry.
+func feedTitlesByID(ctx context.Context, api miniflux.API) map[int64]string {
+	out := map[int64]string{}
+	if api == nil {
+		return out
+	}
+	feeds, err := api.Feeds(ctx)
+	if err != nil {
+		return out
+	}
+	for _, f := range feeds {
+		if t := normName(f.Title); t != "" {
+			out[f.ID] = t
+		}
+	}
+	return out
+}
+
+func metaMatchesNames(meta cacheMeta, kind string, id int64, itemID string, cfg config.Config, now time.Time, snap nameSnapshot) bool {
+	switch {
+	case kind == "digest" && itemID == "today":
+		if meta.Filename != digestFilename(itemID, "", cfg, now) {
+			return false
+		}
+	case kind == "digest" && snap.HasCategory:
+		if normName(meta.Category) != normName(snap.Category) {
+			return false
+		}
+		if normName(meta.Title) != normName(bookTitleFor(itemID, snap.Category)) {
+			return false
+		}
+		if meta.Filename != digestFilename(itemID, snap.Category, cfg, now) {
+			return false
+		}
+	case kind == "entry" && snap.HasEntryTitle:
+		if normName(meta.Title) != normName(snap.EntryTitle) {
+			return false
+		}
+		if meta.Filename != entryFilename(snap.EntryTitle, id) {
+			return false
+		}
+	}
+	for feedID, stored := range meta.FeedTitles {
+		current, ok := snap.FeedTitles[feedID]
+		if !ok {
+			continue
+		}
+		if normName(current) != normName(stored) {
+			return false
+		}
+	}
+	return true
+}
+
+// resolveNameSnapshot reads the current names for a cached item from the
+// live API. Resolution failures leave the corresponding check unset
+// (fail open): serving the cached EPUB beats failing the download when a
+// name lookup is unavailable.
+func (b *Builder) resolveNameSnapshot(ctx context.Context, api miniflux.API, cfg config.Config, kind string, id int64, itemID string, meta cacheMeta) nameSnapshot {
+	snap := nameSnapshot{FeedTitles: map[int64]string{}}
+	if api == nil {
+		return snap
+	}
+	switch kind {
+	case "digest":
+		if itemID != "today" {
+			if name, err := b.ResolveCategoryTitle(ctx, api, cfg, id); err == nil {
+				snap.Category = effectiveCategoryTitle(name)
+				snap.HasCategory = true
+			}
+		}
+		for feedID, title := range feedTitlesByID(ctx, api) {
+			snap.FeedTitles[feedID] = title
+		}
+		missing := false
+		for feedID := range meta.FeedTitles {
+			if _, ok := snap.FeedTitles[feedID]; !ok {
+				missing = true
+				break
+			}
+		}
+		if missing {
+			var entries []miniflux.Entry
+			var err error
+			if itemID == "today" {
+				entries, err = b.TodayEntries(ctx, api, cfg, b.now())
+			} else {
+				entries, err = b.CategoryEntries(ctx, api, cfg, id, b.now())
+			}
+			if err == nil {
+				for _, e := range entries {
+					if e.FeedID > 0 {
+						if _, ok := snap.FeedTitles[e.FeedID]; !ok {
+							snap.FeedTitles[e.FeedID] = effectiveFeedTitle(e.FeedTitle)
+						}
+					}
+				}
+			}
+		}
+	case "entry":
+		entry, err := api.Entry(ctx, id)
+		if err != nil {
+			return snap
+		}
+		snap.EntryTitle = effectiveEntryTitle(entry.Title)
+		snap.HasEntryTitle = true
+		title := effectiveFeedTitle(entry.FeedTitle)
+		if canonical, ok := feedTitlesByID(ctx, api)[entry.FeedID]; ok {
+			title = canonical
+		}
+		if entry.FeedID > 0 {
+			snap.FeedTitles[entry.FeedID] = title
+		}
+	}
+	return snap
+}
+
+func (b *Builder) readCacheValidated(ctx context.Context, api miniflux.API, itemID, kind string, id int64, cfg config.Config, now time.Time, force bool) (cacheMeta, []byte, bool) {
+	if force {
+		return cacheMeta{}, nil, false
+	}
 	meta, ok := b.cacheMeta(itemID, kind, cfg, now)
 	if !ok {
+		return meta, nil, false
+	}
+	snap := b.resolveNameSnapshot(ctx, api, cfg, kind, id, itemID, meta)
+	if !metaMatchesNames(meta, kind, id, itemID, cfg, now, snap) {
 		return meta, nil, false
 	}
 	data, ok := b.Cache.GetBytes("epub", itemID, ".epub", 0)
@@ -160,9 +343,33 @@ func (b *Builder) cacheMeta(itemID, kind string, cfg config.Config, now time.Tim
 	return meta, true
 }
 
-// cachedDigestMeta returns the EPUB snapshot a catalog row must describe.
-func (b *Builder) cachedDigestMeta(itemID string, cfg config.Config, now time.Time) (cacheMeta, bool) {
-	return b.cacheMeta(itemID, "digest", cfg, now)
+// cachedDigestMeta returns the EPUB snapshot a catalog row must describe,
+// but only while it still matches the current category and feed names. A
+// rename therefore stops the catalog from borrowing the cached entry IDs:
+// the row falls back to the live entries and the next download rebuilds
+// the EPUB. New articles alone keep the cached snapshot, preserving
+// same-day entry_id stability.
+func (b *Builder) cachedDigestMeta(ctx context.Context, api miniflux.API, itemID, category string, entries []miniflux.Entry, cfg config.Config, now time.Time) (cacheMeta, bool) {
+	meta, ok := b.cacheMeta(itemID, "digest", cfg, now)
+	if !ok {
+		return meta, false
+	}
+	snap := nameSnapshot{FeedTitles: feedTitlesByID(ctx, api)}
+	for _, e := range entries {
+		if e.FeedID > 0 {
+			if _, ok := snap.FeedTitles[e.FeedID]; !ok {
+				snap.FeedTitles[e.FeedID] = effectiveFeedTitle(e.FeedTitle)
+			}
+		}
+	}
+	if itemID != "today" {
+		snap.Category = normName(category)
+		snap.HasCategory = true
+	}
+	if !metaMatchesNames(meta, "digest", 0, itemID, cfg, now, snap) {
+		return meta, false
+	}
+	return meta, true
 }
 
 func (b *Builder) writeCache(itemID string, data []byte, meta cacheMeta) error {
@@ -192,7 +399,7 @@ func (b *Builder) recordState(meta cacheMeta) {
 	})
 }
 
-func (b *Builder) buildBook(ctx context.Context, api miniflux.API, cfg config.Config, kind string, id int64, canonical string, now time.Time, report *Report) (*model.Book, string, error) {
+func (b *Builder) buildBook(ctx context.Context, api miniflux.API, cfg config.Config, kind string, id int64, canonical string, now time.Time, report *Report) (*model.Book, string, map[int64]string, error) {
 	var entries []miniflux.Entry
 	var title, categoryTitle string
 	switch kind {
@@ -200,27 +407,27 @@ func (b *Builder) buildBook(ctx context.Context, api miniflux.API, cfg config.Co
 		if canonical == "today" {
 			es, err := b.TodayEntries(ctx, api, cfg, now)
 			if err != nil {
-				return nil, "", err
+				return nil, "", nil, err
 			}
 			if len(es) == 0 {
-				return nil, "", ErrNoContent
+				return nil, "", nil, ErrNoContent
 			}
 			entries = es
 			title = "Today's Digest"
 		} else {
 			name, err := b.ResolveCategoryTitle(ctx, api, cfg, id)
 			if err != nil {
-				return nil, "", err
+				return nil, "", nil, err
 			}
 			if name == "" {
 				name = "Category"
 			}
 			es, err := b.CategoryEntries(ctx, api, cfg, id, now)
 			if err != nil {
-				return nil, "", err
+				return nil, "", nil, err
 			}
 			if len(es) == 0 {
-				return nil, "", ErrNoContent
+				return nil, "", nil, ErrNoContent
 			}
 			entries = es
 			categoryTitle = name
@@ -229,7 +436,7 @@ func (b *Builder) buildBook(ctx context.Context, api miniflux.API, cfg config.Co
 	case "entry":
 		e, err := api.Entry(ctx, id)
 		if err != nil {
-			return nil, "", err
+			return nil, "", nil, err
 		}
 		entries = []miniflux.Entry{e}
 		title = strings.TrimSpace(e.Title)
@@ -237,7 +444,18 @@ func (b *Builder) buildBook(ctx context.Context, api miniflux.API, cfg config.Co
 			title = "Article"
 		}
 	default:
-		return nil, "", ErrUnknownItem
+		return nil, "", nil, ErrUnknownItem
+	}
+
+	// Feed titles come from the live feed list when available so a
+	// renamed feed is reflected in section headings and creators; the
+	// entry's own feed title is the fallback.
+	canonicalFeeds := feedTitlesByID(ctx, api)
+	feedTitles := map[int64]string{}
+	for i := range entries {
+		if t, ok := canonicalFeeds[entries[i].FeedID]; ok {
+			entries[i].FeedTitle = t
+		}
 	}
 
 	book := &model.Book{
@@ -262,14 +480,11 @@ func (b *Builder) buildBook(ctx context.Context, api miniflux.API, cfg config.Co
 			report.addNote(fmt.Sprintf("Stopped at %d chapters to keep the EPUB manageable.", maxTotalPieces))
 			break
 		}
-		item := b.buildItem(ctx, api, cfg, entry, report)
+		item := b.buildItem(ctx, api, cfg, entry, canonicalFeeds, report)
 		if len(item.Pieces) == 0 {
 			continue
 		}
-		feed := strings.TrimSpace(entry.FeedTitle)
-		if feed == "" {
-			feed = "Miniflux"
-		}
+		feed := effectiveFeedTitle(entry.FeedTitle)
 		idx, ok := sectionIndex[feed]
 		if !ok {
 			idx = len(book.Sections)
@@ -281,10 +496,13 @@ func (b *Builder) buildBook(ctx context.Context, api miniflux.API, cfg config.Co
 			totalMinutes += p.ReadingMinutes
 		}
 		includedIDs = append(includedIDs, entry.ID)
+		if entry.FeedID > 0 {
+			feedTitles[entry.FeedID] = feed
+		}
 		report.Entries++
 	}
 	if len(book.Sections) == 0 {
-		return nil, "", ErrNoContent
+		return nil, "", nil, ErrNoContent
 	}
 	report.entryIDs = includedIDs
 	sort.SliceStable(book.Sections, func(i, j int) bool {
@@ -308,17 +526,23 @@ func (b *Builder) buildBook(ctx context.Context, api miniflux.API, cfg config.Co
 			plural(report.SkippedLinks, "a short note", "short notes"))
 	}
 	report.Pieces = count
-	return book, categoryTitle, nil
+	return book, categoryTitle, feedTitles, nil
 }
 
-func (b *Builder) buildItem(ctx context.Context, api miniflux.API, cfg config.Config, entry miniflux.Entry, report *Report) model.Item {
+func (b *Builder) buildItem(ctx context.Context, api miniflux.API, cfg config.Config, entry miniflux.Entry, canonicalFeeds map[int64]string, report *Report) model.Item {
 	settings := cfg.FeedSettings(entry.FeedID)
 	working := entry
+	if t, ok := canonicalFeeds[working.FeedID]; ok {
+		working.FeedTitle = t
+	}
 	if settings.FullContent && needsFullContent(entry.Content) {
 		if refreshed, err := api.RefreshContent(ctx, entry.ID); err != nil {
 			report.addNote("Full content could not be fetched for " + shorten(entry.Title, 40) + ".")
 		} else if strings.TrimSpace(refreshed.Content) != "" {
 			working = refreshed
+			if t, ok := canonicalFeeds[working.FeedID]; ok {
+				working.FeedTitle = t
+			}
 			report.FullContent++
 		}
 	}

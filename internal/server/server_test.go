@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/warreth/miniflux-epub-bridge/internal/config"
 	"github.com/warreth/miniflux-epub-bridge/internal/miniflux"
@@ -298,6 +300,34 @@ func TestListsAndCatalog(t *testing.T) {
 	resp.Body.Close()
 }
 
+func TestListsAlwaysIncludeUnread(t *testing.T) {
+	h := newHarness(t, true, func(c *config.Config) {
+		c.Views.Unread = false
+	})
+	resp := h.get(t, "/api/lists", "secret-token")
+	var lists struct {
+		Lists []struct {
+			Title string `json:"title"`
+			URL   string `json:"url"`
+		} `json:"lists"`
+	}
+	lists = decodeJSON[struct {
+		Lists []struct {
+			Title string `json:"title"`
+			URL   string `json:"url"`
+		} `json:"lists"`
+	}](t, resp)
+	found := false
+	for _, l := range lists.Lists {
+		if l.Title == "Unread Articles" && strings.Contains(l.URL, "list=unread") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("Unread Articles missing with view toggle off: %+v", lists.Lists)
+	}
+}
+
 func TestSearchIncludesReadEntries(t *testing.T) {
 	h := newHarness(t, true, nil)
 	h.fake.SetRead(104, true)
@@ -449,6 +479,23 @@ func TestEPUBRoutesAndMarkRead(t *testing.T) {
 	}
 }
 
+// waitForMarkCalls polls until the fake Miniflux has observed want mark
+// calls. Mark-on-download happens on the server goroutine after the
+// response body is written; with a Content-Length response the client
+// can observe EOF before that goroutine runs, so a direct assertion
+// races it under load.
+func waitForMarkCalls(t *testing.T, fake *testutil.Fake, want int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if fake.MarkReadTimes() >= want {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("mark calls = %d, want at least %d", fake.MarkReadTimes(), want)
+}
+
 func TestMarkReadOnDownload(t *testing.T) {
 	h := newHarness(t, true, func(c *config.Config) {
 		c.Digest.MarkReadMode = config.MarkReadOnDownload
@@ -458,7 +505,11 @@ func TestMarkReadOnDownload(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d", resp.StatusCode)
 	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatal(err)
+	}
 	resp.Body.Close()
+	waitForMarkCalls(t, h.fake, 1)
 	if h.fake.MarkReadTimes() != 1 {
 		t.Fatalf("mark calls = %d", h.fake.MarkReadTimes())
 	}
@@ -466,9 +517,108 @@ func TestMarkReadOnDownload(t *testing.T) {
 		t.Fatalf("marked = %v", ids)
 	}
 	resp = h.get(t, "/api/epub/today.epub", "secret-token")
+	_, _ = io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
+	time.Sleep(100 * time.Millisecond)
 	if h.fake.MarkReadTimes() != 1 {
 		t.Fatalf("second download marked again: %d", h.fake.MarkReadTimes())
+	}
+}
+
+func TestEPUBHeadDoesNotMarkOnDownload(t *testing.T) {
+	h := newHarness(t, true, func(c *config.Config) {
+		c.Digest.MarkReadMode = config.MarkReadOnDownload
+		c.Digest.MaxAge = "168h"
+	})
+	req, _ := http.NewRequest(http.MethodHead, h.baseURL+"/api/epub/today.epub", nil)
+	req.Header.Set("X-Bridge-Token", "secret-token")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("head status = %d", resp.StatusCode)
+	}
+	if resp.ContentLength <= 0 {
+		t.Errorf("head content-length = %d, want EPUB size", resp.ContentLength)
+	}
+	if len(body) != 0 {
+		t.Errorf("head body = %d bytes, want 0", len(body))
+	}
+	if h.fake.MarkReadTimes() != 0 {
+		t.Fatalf("head marked entries read: %d calls", h.fake.MarkReadTimes())
+	}
+
+	// A real, fully read GET afterwards still marks exactly once.
+	resp = h.get(t, "/api/epub/today.epub", "secret-token")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("get status = %d", resp.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	waitForMarkCalls(t, h.fake, 1)
+	if h.fake.MarkReadTimes() != 1 {
+		t.Fatalf("get after head mark calls = %d, want 1", h.fake.MarkReadTimes())
+	}
+	if ids := h.fake.LastMarked(); len(ids) != 3 {
+		t.Fatalf("marked = %v", ids)
+	}
+}
+
+type failingResponseWriter struct {
+	header http.Header
+	status int
+}
+
+func (w *failingResponseWriter) Header() http.Header {
+	if w.header == nil {
+		w.header = http.Header{}
+	}
+	return w.header
+}
+
+func (w *failingResponseWriter) WriteHeader(status int) { w.status = status }
+
+func (w *failingResponseWriter) Write(p []byte) (int, error) {
+	return len(p) / 2, errors.New("client disconnected")
+}
+
+func TestEPUBFailedWriteDoesNotMarkOnDownload(t *testing.T) {
+	h := newHarness(t, true, func(c *config.Config) {
+		c.Digest.MarkReadMode = config.MarkReadOnDownload
+		c.Digest.MaxAge = "168h"
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/epub/today.epub", nil)
+	req.Header.Set("X-Bridge-Token", "secret-token")
+	w := &failingResponseWriter{}
+	h.srv.Handler().ServeHTTP(w, req)
+	if w.status != http.StatusOK {
+		t.Fatalf("failed-write status = %d, want %d", w.status, http.StatusOK)
+	}
+	if h.fake.MarkReadTimes() != 0 {
+		t.Fatalf("failed write marked entries read: %d calls", h.fake.MarkReadTimes())
+	}
+
+	// The failed attempt must not consume marking: a subsequent fully
+	// read GET (served from cache) still marks exactly once.
+	resp := h.get(t, "/api/epub/today.epub", "secret-token")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("get status = %d", resp.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	waitForMarkCalls(t, h.fake, 1)
+	if h.fake.MarkReadTimes() != 1 {
+		t.Fatalf("get after failed write mark calls = %d, want 1", h.fake.MarkReadTimes())
+	}
+	if ids := h.fake.LastMarked(); len(ids) != 3 {
+		t.Fatalf("marked = %v", ids)
 	}
 }
 

@@ -23,6 +23,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/warreth/miniflux-epub-bridge/internal/config"
 	"github.com/warreth/miniflux-epub-bridge/internal/extract"

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -743,10 +744,15 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/settings", http.StatusSeeOther)
 		return
 	}
-	writeEPUBDownload(w, res)
+	if err := writeEPUBDownload(w, res); err != nil {
+		return
+	}
+	markCtx, markCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer markCancel()
+	s.Builder.MarkDelivered(markCtx, s.apiFor(cfg), cfg, res)
 }
 
-func writeEPUBDownload(w http.ResponseWriter, res *digest.EPUBResult) {
+func setEPUBHeaders(w http.ResponseWriter, res *digest.EPUBResult) {
 	name := res.Filename
 	if name == "" {
 		name = "miniflux.epub"
@@ -755,8 +761,20 @@ func writeEPUBDownload(w http.ResponseWriter, res *digest.EPUBResult) {
 	w.Header().Set("Content-Length", strconv.Itoa(len(res.Data)))
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
 	w.Header().Set("Cache-Control", "no-store")
+}
+
+// writeEPUBDownload writes the full body and reports whether it succeeded.
+func writeEPUBDownload(w http.ResponseWriter, res *digest.EPUBResult) error {
+	setEPUBHeaders(w, res)
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(res.Data)
+	n, err := w.Write(res.Data)
+	if err != nil {
+		return err
+	}
+	if n != len(res.Data) {
+		return io.ErrShortWrite
+	}
+	return nil
 }
 
 func (s *Server) handleActivityPage(w http.ResponseWriter, r *http.Request) {

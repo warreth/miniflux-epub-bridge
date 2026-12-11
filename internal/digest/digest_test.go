@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/warreth/miniflux-epub-bridge/internal/config"
 	"github.com/warreth/miniflux-epub-bridge/internal/extract"
@@ -149,7 +150,7 @@ func newTestRig(t *testing.T) *testRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := New(cache, extract.NewFetcher(cache), st)
+	b := New(cache, extract.NewTestFetcher(cache), st)
 	b.Now = func() time.Time { return testNow }
 	return &testRig{builder: b, fake: fake, cfg: *cfg, server: ts, dir: dir, imageHits: &imageHits}
 }
@@ -488,11 +489,34 @@ func TestEntryDownloadAndOnDownload(t *testing.T) {
 	onDownload := rig.cfg
 	onDownload.Digest.MarkReadMode = config.MarkReadOnDownload
 	rig.fake.Marked = nil
-	if _, err := rig.builder.GetEPUB(context.Background(), rig.fake, onDownload, "103", true, true); err != nil {
+	res2, err := rig.builder.GetEPUB(context.Background(), rig.fake, onDownload, "103", true, true)
+	if err != nil {
 		t.Fatal(err)
 	}
+	// Preparation is not delivery: building/caching must not mark.
+	if len(rig.fake.Marked) != 0 {
+		t.Fatalf("preparation marked on download: %v", rig.fake.Marked)
+	}
+	rig.builder.MarkDelivered(context.Background(), rig.fake, onDownload, res2)
 	if ids := rig.fake.LastMarked(); len(ids) != 1 || ids[0] != 103 {
 		t.Errorf("on download marked = %v", ids)
+	}
+	if res2.Marked != 1 {
+		t.Errorf("delivered result marked = %d, want 1", res2.Marked)
+	}
+	// A second delivery confirmation must not mark again.
+	rig.builder.MarkDelivered(context.Background(), rig.fake, onDownload, res2)
+	if times := len(rig.fake.Marked); times != 1 {
+		t.Errorf("duplicate delivery marked again: %d calls", times)
+	}
+	// Without download intent, MarkDelivered is a no-op.
+	res3, err := rig.builder.GetEPUB(context.Background(), rig.fake, onDownload, "103", true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rig.builder.MarkDelivered(context.Background(), rig.fake, onDownload, res3)
+	if times := len(rig.fake.Marked); times != 1 {
+		t.Errorf("no-intent delivery marked: %d calls", times)
 	}
 }
 
@@ -540,7 +564,7 @@ func TestLinkExpansionUsesBoundedWorkers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := New(cache, extract.NewFetcher(cache), st)
+	b := New(cache, extract.NewTestFetcher(cache), st)
 	b.Now = func() time.Time { return testNow }
 	res, err := b.GetEPUB(context.Background(), fake, *cfg, "1", true, false)
 	if err != nil {
@@ -561,5 +585,215 @@ func TestLinkExpansionUsesBoundedWorkers(t *testing.T) {
 	}
 	if got := atomic.LoadInt32(&maxActive); got < 2 || got > expandWorkers {
 		t.Fatalf("max concurrent link fetches = %d, want 2..%d", got, expandWorkers)
+	}
+}
+
+// renameCategory simulates a Miniflux category rename across every place
+// the fake surfaces it: the category list, feed metadata and entries.
+func renameCategory(f *testutil.Fake, id int64, title string) {
+	for i := range f.CategoryList {
+		if f.CategoryList[i].ID == id {
+			f.CategoryList[i].Title = title
+		}
+	}
+	for i := range f.FeedList {
+		if f.FeedList[i].CategoryID == id {
+			f.FeedList[i].CategoryTitle = title
+		}
+	}
+	for i := range f.EntryList {
+		if f.EntryList[i].CategoryID == id {
+			f.EntryList[i].CategoryTitle = title
+		}
+	}
+}
+
+func renameFeed(f *testutil.Fake, id int64, title string) {
+	for i := range f.FeedList {
+		if f.FeedList[i].ID == id {
+			f.FeedList[i].Title = title
+		}
+	}
+	for i := range f.EntryList {
+		if f.EntryList[i].FeedID == id {
+			f.EntryList[i].FeedTitle = title
+		}
+	}
+}
+
+func epubOPF(t *testing.T, data []byte) string {
+	t.Helper()
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(readZipFile(t, zr, "OEBPS/content.opf"))
+}
+
+// A same-day category rename must invalidate the cached category EPUB:
+// the catalog row and the rebuilt EPUB (dc:title, overview, filename)
+// all carry the new name instead of the title baked in at build time.
+func TestCategoryRenameInvalidatesCachedDigest(t *testing.T) {
+	rig := newTestRig(t)
+	ctx := context.Background()
+
+	res, err := rig.builder.GetEPUB(ctx, rig.fake, rig.cfg, "category-1", true, false)
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	if res.Filename != "tech-digest-2026-12-11.epub" || res.Title != "Tech Digest" {
+		t.Fatalf("initial = %q %q", res.Filename, res.Title)
+	}
+	if opf := epubOPF(t, res.Data); !strings.Contains(opf, "<dc:title>Tech · Dec 11</dc:title>") {
+		t.Fatalf("initial dc:title: %s", opf)
+	}
+	cached, err := rig.builder.GetEPUB(ctx, rig.fake, rig.cfg, "category-1", false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cached.FromCache {
+		t.Fatal("second serve was not cached")
+	}
+
+	renameCategory(rig.fake, 1, "Technology")
+	// A new article in the renamed category proves the catalog no longer
+	// borrows the stale cached snapshot: it must show the live entries.
+	rig.fake.EntryList = append(rig.fake.EntryList, miniflux.Entry{
+		ID: 106, Title: "Late tech story", URL: rig.server.URL + "/story3",
+		Content: `<p>Late body text.</p>`, PublishedAt: testNow.Add(-time.Minute),
+		FeedID: 11, FeedTitle: "Hacker News Daily", CategoryID: 1, CategoryTitle: "Technology",
+	})
+	catalog, err := rig.builder.Catalog(ctx, rig.fake, rig.cfg, "category-1", "", 1, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(catalog.Items) != 1 {
+		t.Fatalf("catalog = %+v", catalog.Items)
+	}
+	item := catalog.Items[0]
+	if !strings.HasPrefix(item.Title, "Technology ·") {
+		t.Errorf("catalog title = %q", item.Title)
+	}
+	if item.Filename != "technology-digest-2026-12-11.epub" {
+		t.Errorf("catalog filename = %q", item.Filename)
+	}
+	if ids := strings.Split(item.EntryIDs, ","); len(ids) != 3 || !containsStr(ids, "106") {
+		t.Errorf("catalog entry_ids after rename = %q, want live entries incl. 106", item.EntryIDs)
+	}
+
+	res2, err := rig.builder.GetEPUB(ctx, rig.fake, rig.cfg, "category-1", false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res2.FromCache {
+		t.Error("rename served the stale cached EPUB")
+	}
+	if res2.Filename != "technology-digest-2026-12-11.epub" || res2.Title != "Technology Digest" {
+		t.Errorf("rebuilt = %q %q", res2.Filename, res2.Title)
+	}
+	if opf := epubOPF(t, res2.Data); !strings.Contains(opf, "<dc:title>Technology · Dec 11</dc:title>") {
+		t.Errorf("rebuilt dc:title: %s", opf)
+	}
+	res3, err := rig.builder.GetEPUB(ctx, rig.fake, rig.cfg, "category-1", false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res3.FromCache || res3.Filename != res2.Filename {
+		t.Errorf("post-rename serve = cache %v filename %q", res3.FromCache, res3.Filename)
+	}
+}
+
+// Unrelated new articles must not invalidate a same-day digest (the
+// cached entry_ids are the catalog contract), but renaming a feed that
+// is in the EPUB must.
+func TestFeedRenameInvalidatesButNewEntryDoesNot(t *testing.T) {
+	rig := newTestRig(t)
+	ctx := context.Background()
+
+	if _, err := rig.builder.GetEPUB(ctx, rig.fake, rig.cfg, "today", true, false); err != nil {
+		t.Fatal(err)
+	}
+	rig.fake.EntryList = append(rig.fake.EntryList, miniflux.Entry{
+		ID: 105, Title: "A brand new story", URL: rig.server.URL + "/story3",
+		Content: `<p>New body text.</p>`, PublishedAt: testNow.Add(-time.Minute),
+		FeedID: 13, FeedTitle: "Quanta Magazine", CategoryID: 2, CategoryTitle: "Science",
+	})
+	catalog, err := rig.builder.Catalog(ctx, rig.fake, rig.cfg, "today", "", 1, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids := strings.Split(catalog.Items[0].EntryIDs, ","); len(ids) != 3 || containsStr(ids, "105") {
+		t.Fatalf("catalog drifted after unrelated addition: %q", catalog.Items[0].EntryIDs)
+	}
+	res, err := rig.builder.GetEPUB(ctx, rig.fake, rig.cfg, "today", false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.FromCache {
+		t.Fatal("unrelated new entry invalidated the cached digest")
+	}
+
+	renameFeed(rig.fake, 13, "Quanta Renamed")
+	catalog, err = rig.builder.Catalog(ctx, rig.fake, rig.cfg, "today", "", 1, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids := strings.Split(catalog.Items[0].EntryIDs, ","); len(ids) != 4 || !containsStr(ids, "105") {
+		t.Fatalf("catalog after feed rename = %q, want live entries", catalog.Items[0].EntryIDs)
+	}
+	res2, err := rig.builder.GetEPUB(ctx, rig.fake, rig.cfg, "today", false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res2.FromCache {
+		t.Fatal("feed rename served the stale cached EPUB")
+	}
+	zr, err := zip.NewReader(bytes.NewReader(res2.Data), int64(len(res2.Data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	overview := string(readZipFile(t, zr, "OEBPS/00_overview.xhtml"))
+	if !strings.Contains(overview, "<h2>Quanta Renamed</h2>") {
+		t.Errorf("rebuilt overview missing renamed feed section: %s", overview)
+	}
+	res3, err := rig.builder.GetEPUB(ctx, rig.fake, rig.cfg, "today", false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res3.FromCache {
+		t.Error("post-rename serve was not cached")
+	}
+}
+
+// A single-entry EPUB's title and filename come from the entry title, so
+// renaming the entry must invalidate its cached EPUB too.
+func TestEntryRenameInvalidatesCachedEPUB(t *testing.T) {
+	rig := newTestRig(t)
+	ctx := context.Background()
+
+	res, err := rig.builder.GetEPUB(ctx, rig.fake, rig.cfg, "103", true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Filename != "how-snow-insects-survive-freezing-103.epub" {
+		t.Fatalf("initial filename = %q", res.Filename)
+	}
+	for i := range rig.fake.EntryList {
+		if rig.fake.EntryList[i].ID == 103 {
+			rig.fake.EntryList[i].Title = "Snow insects, renamed"
+		}
+	}
+	res2, err := rig.builder.GetEPUB(ctx, rig.fake, rig.cfg, "103", false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res2.FromCache {
+		t.Fatal("entry rename served the stale cached EPUB")
+	}
+	if res2.Filename != "snow-insects-renamed-103.epub" {
+		t.Errorf("rebuilt filename = %q", res2.Filename)
+	}
+	if opf := epubOPF(t, res2.Data); !strings.Contains(opf, "<dc:title>Snow insects, renamed</dc:title>") {
+		t.Errorf("rebuilt dc:title: %s", opf)
 	}
 }
