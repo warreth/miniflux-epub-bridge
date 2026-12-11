@@ -15,16 +15,28 @@ func (s *Server) StartScheduler(ctx context.Context) {
 	go func() {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
-		s.schedulerTick(ctx)
+		s.runSchedulerTick(ctx)
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				s.schedulerTick(ctx)
+				s.runSchedulerTick(ctx)
 			}
 		}
 	}()
+}
+
+// runSchedulerTick isolates scheduler panics: a bad article must never
+// take down the whole process (the HTTP middleware cannot recover a
+// panic on this goroutine).
+func (s *Server) runSchedulerTick(ctx context.Context) {
+	defer func() {
+		if v := recover(); v != nil {
+			s.log.Error("scheduler tick panic recovered", "panic", v)
+		}
+	}()
+	s.schedulerTick(ctx)
 }
 
 func (s *Server) schedulerTick(ctx context.Context) {

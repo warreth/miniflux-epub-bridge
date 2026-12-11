@@ -108,7 +108,9 @@ func (f *Fetcher) InlineImages(ctx context.Context, fragment, baseURL string, in
 	for _, t := range targets {
 		img, ok := processed[t.src]
 		if !ok {
-			t.node.Parent.RemoveChild(t.node)
+			if t.node.Parent != nil {
+				t.node.Parent.RemoveChild(t.node)
+			}
 			continue
 		}
 		if !seenName[img.Name] {

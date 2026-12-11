@@ -47,14 +47,22 @@ func Sanitize(fragment, baseURL, title string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
+	// Reparent the fragment roots under one holder first. ParseFragment
+	// roots have no parent and no sibling links; operating on them
+	// directly makes heading removal dereference a nil parent (panic)
+	// and hides top-level headings from the module stripper.
+	holder := &html.Node{Type: html.ElementNode, Data: "div", DataAtom: atom.Div}
 	for _, n := range nodes {
-		stripDuplicateHeading(n, title)
+		holder.AppendChild(n)
 	}
-	stripModuleBlocks(nodes)
-	holder := &html.Node{Type: html.ElementNode, Data: "div"}
-	for _, n := range nodes {
-		copyNode(holder, n, base)
+	for stripDuplicateHeading(holder, title) {
 	}
+	stripModuleBlocks([]*html.Node{holder})
+	out := &html.Node{Type: html.ElementNode, Data: "div", DataAtom: atom.Div}
+	for c := holder.FirstChild; c != nil; c = c.NextSibling {
+		copyNode(out, c, base)
+	}
+	holder = out
 	var b strings.Builder
 	for c := holder.FirstChild; c != nil; c = c.NextSibling {
 		if err := html.Render(&b, c); err != nil {
@@ -66,10 +74,13 @@ func Sanitize(fragment, baseURL, title string) (string, string, error) {
 	return clean, text, nil
 }
 
-func stripDuplicateHeading(n *html.Node, title string) {
+// stripDuplicateHeading removes the first h1 matching the article title
+// and reports whether it removed anything. Callers loop until it returns
+// false so repeated duplicate headings are all dropped.
+func stripDuplicateHeading(n *html.Node, title string) bool {
 	want := normalizeTitle(title)
 	if want == "" {
-		return
+		return false
 	}
 	var find func(*html.Node) *html.Node
 	find = func(node *html.Node) *html.Node {
@@ -83,30 +94,37 @@ func stripDuplicateHeading(n *html.Node, title string) {
 		}
 		return nil
 	}
-	if h := find(n); h != nil {
-		h.Parent.RemoveChild(h)
+	h := find(n)
+	if h == nil || h.Parent == nil {
+		return false
 	}
+	h.Parent.RemoveChild(h)
+	return true
 }
 
 func stripModuleBlocks(nodes []*html.Node) {
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
 		for c := n.FirstChild; c != nil; {
-			next := c.NextSibling
 			if c.Type == html.ElementNode && isHeading(c.Data) && moduleHeadings[normalizeTitle(textOf(c))] {
-				n.RemoveChild(c)
-				for next != nil {
-					after := next.NextSibling
-					if next.Type == html.ElementNode && isHeading(next.Data) {
+				// Remove this heading and the following siblings up to
+				// (but not including) the next heading, then resume
+				// there. Capture each next sibling before removing,
+				// because RemoveChild detaches the removed node.
+				resume := c
+				for resume != nil {
+					next := resume.NextSibling
+					if resume != c && resume.Type == html.ElementNode && isHeading(resume.Data) {
 						break
 					}
-					n.RemoveChild(next)
-					next = after
+					n.RemoveChild(resume)
+					resume = next
 				}
-			} else {
-				walk(c)
+				c = resume
+				continue
 			}
-			c = next
+			walk(c)
+			c = c.NextSibling
 		}
 	}
 	for _, n := range nodes {

@@ -375,3 +375,55 @@ func TestCacheTTLAndAtomicWrite(t *testing.T) {
 		}
 	}
 }
+
+func TestSanitizeTopLevelHeadingDoesNotPanic(t *testing.T) {
+	// Readability output often starts with a top-level <h1>. Fragment
+	// roots have no parent, so removing one via Parent panics.
+	clean, text, err := Sanitize(`<h1>The Title</h1><p>Body text here.</p><h1>The Title</h1><p>More.</p>`, "https://example.com/a", "The Title")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(clean, "<h1>") {
+		t.Errorf("duplicate headings remain: %s", clean)
+	}
+	if !strings.Contains(text, "Body text here") {
+		t.Errorf("body lost: %s", clean)
+	}
+}
+
+func TestSanitizeStripsSecondModuleBlock(t *testing.T) {
+	clean, _, err := Sanitize(`<p>Intro.</p><h2>Next article</h2><p>promo one</p><h2>Notes</h2><p>keep me</p><h2>Related</h2><p>promo two</p>`, "https://example.com/a", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(clean, "promo one") || strings.Contains(clean, "promo two") {
+		t.Errorf("module blocks remain: %s", clean)
+	}
+	if !strings.Contains(clean, "keep me") || !strings.Contains(clean, "<h2>Notes</h2>") {
+		t.Errorf("real section lost: %s", clean)
+	}
+}
+
+func TestInlineImagesTopLevelFailedImage(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/missing.jpg", func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	})
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+	cache, err := NewCache(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := NewTestFetcher(cache)
+	out, images, err := f.InlineImages(context.Background(), `<img src="/missing.jpg" alt="gone">`, ts.URL+"/", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(images) != 0 {
+		t.Errorf("failed image kept: %+v", images)
+	}
+	if strings.Contains(out, "<img") {
+		t.Errorf("failed top-level image remains: %s", out)
+	}
+}
