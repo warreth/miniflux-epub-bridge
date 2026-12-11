@@ -332,6 +332,9 @@ func (b *Builder) buildItem(ctx context.Context, api miniflux.API, cfg config.Co
 				piece := b.linkPiece(ctx, cfg, link, report)
 				item.Pieces = append(item.Pieces, piece)
 				report.Pieces++
+				if piece.Placeholder == "" {
+					report.ExpandedLinks++
+				}
 			}
 			return item
 		}
@@ -455,12 +458,16 @@ func (b *Builder) logBuild(cfg config.Config, meta cacheMeta, report *Report) {
 	if meta.ItemType == "entry" {
 		title = "Built article EPUB"
 	}
-	detail := fmt.Sprintf("%d %s · %d chapters · %s", report.Entries, plural(report.Entries, "entry", "entries"), report.Pieces, report.Duration.Round(time.Millisecond))
+	detail := fmt.Sprintf("%d %s · %d %s · %d chapters · %s",
+		report.Entries, plural(report.Entries, "entry", "entries"),
+		report.ExpandedLinks, plural(report.ExpandedLinks, "link", "links"),
+		report.Pieces, report.Duration.Round(time.Millisecond))
 	notes := append([]string{}, report.Notes...)
 	_ = b.State.AddEvent(state.Event{
 		ID: fmt.Sprintf("build-%d", time.Now().UnixNano()), Time: time.Now(),
 		Kind: "build", Title: title, Detail: detail, ItemID: meta.ItemID,
-		Entries: report.Entries, Expanded: report.Expanded, Skipped: report.SkippedLinks,
+		Entries: report.Entries, Expanded: report.Expanded, Links: report.ExpandedLinks,
+		Chapters: report.Pieces, Skipped: report.SkippedLinks,
 		Images: report.Images, Duration: report.Duration.Milliseconds(), Notes: notes,
 	})
 	if report.FullContent > 0 {
@@ -523,15 +530,16 @@ func (b *Builder) applyOnDownload(ctx context.Context, api miniflux.API, cfg con
 
 // Report tracks a single build.
 type Report struct {
-	Entries      int           `json:"entries"`
-	Pieces       int           `json:"pieces"`
-	Expanded     int           `json:"expanded"`
-	SkippedLinks int           `json:"skipped_links"`
-	FullContent  int           `json:"full_content"`
-	Images       int           `json:"images"`
-	Duration     time.Duration `json:"duration"`
-	Notes        []string      `json:"notes"`
-	entryIDs     []int64
+	Entries       int           `json:"entries"`
+	Pieces        int           `json:"pieces"`
+	Expanded      int           `json:"expanded"`
+	ExpandedLinks int           `json:"expanded_links"`
+	SkippedLinks  int           `json:"skipped_links"`
+	FullContent   int           `json:"full_content"`
+	Images        int           `json:"images"`
+	Duration      time.Duration `json:"duration"`
+	Notes         []string      `json:"notes"`
+	entryIDs      []int64
 }
 
 func (r *Report) addNote(note string) {

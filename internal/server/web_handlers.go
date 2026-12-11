@@ -793,8 +793,11 @@ func (s *Server) handleActivityPage(w http.ResponseWriter, r *http.Request) {
 		if e.Entries > 0 {
 			row.Counts = append(row.Counts, fmt.Sprintf("%d %s", e.Entries, pluralWords(e.Entries, "entry", "entries")))
 		}
-		if e.Expanded > 0 {
-			row.Counts = append(row.Counts, fmt.Sprintf("%d expanded", e.Expanded))
+		if e.Links > 0 {
+			row.Counts = append(row.Counts, fmt.Sprintf("%d links expanded", e.Links))
+		}
+		if e.Chapters > 0 && e.Links > 0 {
+			row.Counts = append(row.Counts, fmt.Sprintf("%d chapters", e.Chapters))
 		}
 		if e.Skipped > 0 {
 			row.Counts = append(row.Counts, fmt.Sprintf("%d links skipped", e.Skipped))

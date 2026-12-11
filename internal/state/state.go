@@ -37,6 +37,8 @@ type Event struct {
 	Source   string    `json:"source,omitempty"`
 	Entries  int       `json:"entries,omitempty"`
 	Expanded int       `json:"expanded,omitempty"`
+	Links    int       `json:"links,omitempty"`
+	Chapters int       `json:"chapters,omitempty"`
 	Skipped  int       `json:"skipped,omitempty"`
 	Images   int       `json:"images,omitempty"`
 	Duration int64     `json:"duration_ms,omitempty"`
