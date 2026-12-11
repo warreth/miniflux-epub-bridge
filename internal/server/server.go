@@ -2,6 +2,7 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -59,6 +60,12 @@ type Server struct {
 	configured bool
 	static     http.Handler
 	lastPregen time.Time
+
+	statusMu    sync.Mutex
+	statusCount int
+	statusAt    time.Time
+	statusKnown bool
+	statusErr   bool
 }
 
 // New opens storage and prepares handlers. A missing config.json is allowed.
@@ -511,6 +518,39 @@ func externalHost(r *http.Request) string {
 		}
 	}
 	return r.Host
+}
+
+// statusSnapshot returns the header status pill text/tone, refreshing the
+// cached unread count at most every 30 seconds so page loads stay fast.
+func (s *Server) statusSnapshot(r *http.Request, cfg config.Config) (string, string) {
+	s.statusMu.Lock()
+	known, errFlag, count, at := s.statusKnown, s.statusErr, s.statusCount, s.statusAt
+	s.statusMu.Unlock()
+	if !known || time.Since(at) > 30*time.Second {
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		n, err := s.apiFor(cfg).UnreadCount(ctx)
+		cancel()
+		s.statusMu.Lock()
+		s.statusKnown = true
+		s.statusAt = time.Now()
+		if err != nil {
+			s.statusErr = true
+		} else {
+			s.statusErr = false
+			s.statusCount = n
+			count = n
+		}
+		errFlag = s.statusErr
+		known = true
+		s.statusMu.Unlock()
+	}
+	if errFlag && !known {
+		return "Miniflux unreachable", "error"
+	}
+	if errFlag {
+		return "Miniflux unreachable", "error"
+	}
+	return fmt.Sprintf("Connected · %d unread", count), "ok"
 }
 
 // minifluxError maps upstream errors to a device-safe message.

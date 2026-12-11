@@ -67,6 +67,8 @@ type pageData struct {
 	Flash         *flashMessage
 	BridgeURL     string
 	OPDSURL       string
+	StatusText    string
+	StatusTone    string
 	BridgeToken   string
 	TokenSet      bool
 	Timezone      string
@@ -109,10 +111,10 @@ type connectionData struct {
 	HasPassword   bool
 	Connected     bool
 	Unread        int
-	StatusText    string
-	StatusTone    string
 	BridgeURL     string
 	OPDSURL       string
+	StatusText    string
+	StatusTone    string
 }
 
 type feedGroup struct {
@@ -198,6 +200,9 @@ func (s *Server) newPage(r *http.Request, title, page string) *pageData {
 			data.OPDSURL = opds
 		}
 		data.ShowNav = data.Authed && page != "setup" && page != "login"
+		if data.ShowNav {
+			data.StatusText, data.StatusTone = s.statusSnapshot(r, cfg)
+		}
 	}
 	data.Flash = s.takeFlash(r)
 	return data

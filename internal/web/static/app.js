@@ -158,6 +158,47 @@
     });
   }
 
+  function setupCopyBoth() {
+    var buttons = document.querySelectorAll("[data-copy-both]");
+    Array.prototype.forEach.call(buttons, function (button) {
+      button.hidden = false;
+      button.addEventListener("click", function () {
+        var urlEl = document.getElementById("copy-bridge-url");
+        var tokenEl = document.getElementById("copy-token");
+        if (!urlEl || !tokenEl) { return; }
+        var text = "Bridge URL: " + urlEl.textContent.trim() + "\nBridge token: " + tokenEl.textContent.trim();
+        copyText(text).then(function () {
+          var old = button.textContent;
+          button.textContent = "Copied both";
+          statusLine("Bridge URL and token copied.", "success");
+          window.setTimeout(function () { button.textContent = old; }, 1800);
+        }).catch(function () {
+          statusLine("Copy failed. Copy each value separately.", "error");
+        });
+      });
+    });
+  }
+
+  function setupFeedSearch() {
+    var wrap = document.querySelector("[data-feed-search-wrap]");
+    var input = document.querySelector("[data-feed-search]");
+    if (!wrap || !input) { return; }
+    wrap.hidden = false;
+    input.addEventListener("input", function () {
+      var q = input.value.trim().toLowerCase();
+      document.querySelectorAll("[data-feed-group]").forEach(function (group) {
+        var anyVisible = false;
+        group.querySelectorAll("[data-feed-card]").forEach(function (card) {
+          var hay = (card.getAttribute("data-search") || "").toLowerCase();
+          var show = q === "" || hay.indexOf(q) !== -1;
+          card.classList.toggle("is-hidden", !show);
+          if (show) { anyVisible = true; }
+        });
+        group.classList.toggle("is-hidden", !anyVisible);
+      });
+    });
+  }
+
   function setupBusyForms() {
     var forms = document.querySelectorAll("form");
     Array.prototype.forEach.call(forms, function (form) {
@@ -181,6 +222,8 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     setupCopyButtons();
+    setupCopyBoth();
+    setupFeedSearch();
     setupTestButtons();
     setupLocalOnly();
     setupAutosave();

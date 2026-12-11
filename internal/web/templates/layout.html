@@ -19,7 +19,12 @@
       {{else}}
       <span class="wordmark"><span class="wordmark-main">Miniflux</span> <span class="wordmark-sub">Bridge</span></span>
       {{end}}
-      <button class="theme-toggle" type="button" data-theme-toggle hidden><span data-theme-label>Dark</span></button>
+      <div class="brand-actions">
+        {{if and .ShowNav .StatusText}}
+        <span class="status-pill status-{{.StatusTone}}" role="status"><span class="status-dot" aria-hidden="true"></span>{{.StatusText}}</span>
+        {{end}}
+        <button class="theme-toggle" type="button" data-theme-toggle hidden><span data-theme-label>Dark</span></button>
+      </div>
     </div>
     {{if .ShowNav}}
     <nav class="tabs" aria-label="Bridge sections">
@@ -46,6 +51,26 @@
   </footer>
   <p id="copy-status" class="visually-hidden" role="status" aria-live="polite"></p>
 </div>
+{{if .ShowNav}}
+<nav class="bottombar" aria-label="Bridge sections">
+  <a href="/"{{if eq .Active "connection"}} class="active" aria-current="page"{{end}}>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+    <span>Connect</span>
+  </a>
+  <a href="/feeds"{{if eq .Active "feeds"}} class="active" aria-current="page"{{end}}>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1.4" fill="currentColor" stroke="none"/></svg>
+    <span>Feeds</span>
+  </a>
+  <a href="/settings"{{if eq .Active "settings"}} class="active" aria-current="page"{{end}}>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+    <span>EPUB</span>
+  </a>
+  <a href="/activity"{{if eq .Active "activity"}} class="active" aria-current="page"{{end}}>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+    <span>Activity</span>
+  </a>
+</nav>
+{{end}}
 <script src="/static/app.js" defer></script>
 </body>
 </html>

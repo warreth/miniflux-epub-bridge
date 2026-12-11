@@ -3,7 +3,7 @@
   <div>
     <p class="eyebrow">Feeds</p>
     <h1>What goes into a digest</h1>
-    <p class="lede">Choose the feeds to include. For roundups with links, expand the stories inside. For summary-only feeds, let Miniflux fetch the full text.</p>
+    <p class="lede">Tap a pill to include a feed, expand its links, or fetch full text. Everything saves as you tap.</p>
   </div>
 </section>
 
@@ -24,28 +24,33 @@
 <form method="post" action="/feeds" class="feed-form" data-autosave>
   <input type="hidden" name="feed_ids" value="{{.Feeds.FeedIDs}}">
 
+  <div class="feed-search" hidden data-feed-search-wrap>
+    <label class="visually-hidden" for="feed_search">Search feeds</label>
+    <input id="feed_search" type="search" placeholder="Search feeds…" autocomplete="off" data-feed-search>
+  </div>
+
   {{range .Feeds.Groups}}
-  <section class="panel feed-group">
-    <h2>{{.Title}}</h2>
+  <section class="feed-group-v2" data-feed-group>
+    <h2 class="feed-cat">{{.Title}}</h2>
     {{range .Feeds}}
-    <div class="feed-row">
-      <div class="feed-name">
-        <h3>{{.Title}}</h3>
-        {{if .SiteHost}}<p class="hint">{{.SiteHost}}</p>{{end}}
-        {{if .ParsingError}}<p class="feed-error">Miniflux reports a parsing error. The feed may still work.</p>{{end}}
+    <div class="feedcard" data-feed-card data-search="{{.Title}} {{.SiteHost}}">
+      <h3>{{.Title}}</h3>
+      {{if .SiteHost}}<p class="feed-host">{{.SiteHost}}</p>{{end}}
+      {{if .ParsingError}}<p class="feed-error">Miniflux reports a parsing error. The feed may still work.</p>{{end}}
+      <div class="toggles">
+        <label class="tgl">
+          <input type="checkbox" name="feed_{{.ID}}_include" value="1" aria-label="Include {{.Title}} in the digest" {{if .Include}}checked{{end}}>
+          <span>Digest</span>
+        </label>
+        <label class="tgl">
+          <input type="checkbox" name="feed_{{.ID}}_expand" value="1" aria-label="Expand links in {{.Title}}" {{if .Expand}}checked{{end}}>
+          <span>Expand links</span>
+        </label>
+        <label class="tgl">
+          <input type="checkbox" name="feed_{{.ID}}_full" value="1" aria-label="Fetch full text for {{.Title}}" {{if .Full}}checked{{end}}>
+          <span>Full text</span>
+        </label>
       </div>
-      <label class="toggle">
-        <input type="checkbox" name="feed_{{.ID}}_include" value="1" aria-label="Include {{.Title}} in the digest" {{if .Include}}checked{{end}}>
-        <span>Digest</span>
-      </label>
-      <label class="toggle">
-        <input type="checkbox" name="feed_{{.ID}}_expand" value="1" aria-label="Expand links in {{.Title}}" {{if .Expand}}checked{{end}}>
-        <span>Expand links</span>
-      </label>
-      <label class="toggle">
-        <input type="checkbox" name="feed_{{.ID}}_full" value="1" aria-label="Fetch full text for {{.Title}}" {{if .Full}}checked{{end}}>
-        <span>Full text</span>
-      </label>
     </div>
     {{end}}
   </section>

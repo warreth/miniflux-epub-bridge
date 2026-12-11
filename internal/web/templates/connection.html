@@ -2,49 +2,15 @@
 <section class="page-head">
   <div>
     <p class="eyebrow">Connection</p>
-    <h1>Miniflux and CrossPoint</h1>
-    <p class="lede">One place for the server connection and the three values your reader needs.</p>
-  </div>
-  <div class="status {{.Connection.StatusTone}}" role="status">
-    <span class="status-dot" aria-hidden="true"></span>
-    <span>{{.Connection.StatusText}}</span>
+    <h1>Put the bridge on your reader.</h1>
+    <p class="lede">Two values. Paste them into the Miniflux plugin on your CrossPoint, test, done.</p>
   </div>
 </section>
 
-<section class="panel">
-  <div class="panel-head">
-    <h2>Miniflux</h2>
-    <p class="panel-lede">The bridge reads feeds and marks entries read through the Miniflux API.</p>
-  </div>
-  <form method="post" action="/connection" class="stack" id="connection-form">
-    <div class="field">
-      <label for="miniflux_url">Server URL</label>
-      <input id="miniflux_url" name="miniflux_url" type="url" inputmode="url" autocomplete="url" spellcheck="false" required
-             value="{{.Connection.MinifluxURL}}" placeholder="http://192.168.1.20:8080">
-    </div>
-    <div class="field">
-      <label for="api_key">API key</label>
-      <input id="api_key" name="api_key" type="password" autocomplete="off" spellcheck="false"
-             value="{{.Connection.APIKeyValue}}" placeholder="{{.Connection.MaskedKey}}">
-      <p class="hint">Saved key: <code>{{.Connection.MaskedKey}}</code>. Leave this blank to keep it.</p>
-    </div>
-
-    {{if .Connection.Error}}
-    <div class="flash flash-error" role="alert"><p>{{.Connection.Error}}</p></div>
-    {{end}}
-
-    <div class="actions">
-      <button class="primary" type="submit">Save connection</button>
-      <button class="button-secondary" type="button" data-test-connection data-test-endpoint="/connection/test" data-test-form="connection" hidden>Test connection</button>
-      <p class="test-result" data-test-result role="status" aria-live="polite"></p>
-    </div>
-  </form>
-</section>
-
-<section class="panel panel-strong">
+<section class="panel panel-strong pairbox">
   <div class="panel-head">
     <h2>CrossPoint setup</h2>
-    <p class="panel-lede">On the reader: Web settings, Plugins, Miniflux. Paste the bridge URL and token, then test the connection.</p>
+    <p class="panel-lede">On the reader: Web settings → Plugins → Miniflux.</p>
   </div>
 
   <div class="copy-list">
@@ -75,6 +41,12 @@
     </div>
   </div>
 
+  {{if .Connection.TokenSet}}
+  <div class="pair-actions">
+    <button class="primary" type="button" data-copy-both hidden>Copy Bridge URL and token</button>
+  </div>
+  {{end}}
+
   {{if not .Connection.TokenSet}}
   <div class="notice notice-warning">
     <p><strong>No bridge token.</strong> Anyone who can reach this server can download your feeds and mark entries read. Generate a token unless the bridge is fully local.</p>
@@ -96,6 +68,36 @@
     </div>
   </details>
   {{end}}
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Miniflux</h2>
+    <p class="panel-lede">The bridge reads feeds and marks entries read through the Miniflux API.</p>
+  </div>
+  <form method="post" action="/connection" class="stack" id="connection-form">
+    <div class="field">
+      <label for="miniflux_url">Server URL</label>
+      <input id="miniflux_url" name="miniflux_url" type="url" inputmode="url" autocomplete="url" spellcheck="false" required
+             value="{{.Connection.MinifluxURL}}" placeholder="http://192.168.1.20:8080">
+    </div>
+    <div class="field">
+      <label for="api_key">API key</label>
+      <input id="api_key" name="api_key" type="password" autocomplete="off" spellcheck="false"
+             value="{{.Connection.APIKeyValue}}" placeholder="{{.Connection.MaskedKey}}">
+      <p class="hint">Saved key: <code>{{.Connection.MaskedKey}}</code>. Leave this blank to keep it.</p>
+    </div>
+
+    {{if .Connection.Error}}
+    <div class="flash flash-error" role="alert"><p>{{.Connection.Error}}</p></div>
+    {{end}}
+
+    <div class="actions">
+      <button class="primary" type="submit">Save connection</button>
+      <button class="button-secondary" type="button" data-test-connection data-test-endpoint="/connection/test" data-test-form="connection" hidden>Test connection</button>
+      <p class="test-result" data-test-result role="status" aria-live="polite"></p>
+    </div>
+  </form>
 </section>
 
 <section class="panel">

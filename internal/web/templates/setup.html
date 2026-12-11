@@ -1,12 +1,15 @@
 {{define "content"}}
 <section class="shell">
   <p class="eyebrow">First run</p>
+  <div class="stepdots" aria-hidden="true"><i class="on"></i><i></i></div>
+  <p class="steptag">Two quick steps</p>
   <h1>Bring your feeds to the reader.</h1>
   <p class="lede">The bridge runs here, on your network. It turns Miniflux into EPUBs for CrossPoint and keeps read status in sync.</p>
 
-  <div class="panel">
-    <form method="post" action="/setup" class="stack" data-setup-form>
-      <div class="field">
+  <form method="post" action="/setup" data-setup-form>
+    <div class="panel">
+      <p class="steptag">Step 1 — Connect Miniflux</p>
+      <div class="field field-first">
         <label for="miniflux_url">Miniflux URL</label>
         <input id="miniflux_url" name="miniflux_url" type="url" inputmode="url" autocomplete="url" spellcheck="false" required
                placeholder="http://192.168.1.20:8080" value="{{.Setup.MinifluxURL}}">
@@ -23,10 +26,11 @@
         <button class="button-secondary" type="button" data-test-connection data-test-endpoint="/setup/test" data-test-form="setup" hidden>Test connection</button>
         <p class="test-result" data-test-result role="status" aria-live="polite"></p>
       </div>
+    </div>
 
-      <hr class="rule">
-
-      <div class="field">
+    <div class="panel">
+      <p class="steptag">Step 2 — Protect this page</p>
+      <div class="field field-first">
         <label for="password">Admin password</label>
         <input id="password" name="password" type="password" minlength="8" autocomplete="new-password" data-password-field>
         <p class="hint">At least 8 characters. This protects the Web UI, not your Miniflux account.</p>
@@ -37,7 +41,7 @@
         <input id="password_confirm" name="password_confirm" type="password" minlength="8" autocomplete="new-password" data-password-field>
       </div>
 
-      <label class="check">
+      <label class="check bigcheck">
         <input type="checkbox" name="local_only" id="local_only" value="1" data-local-only {{if .Setup.LocalOnly}}checked{{end}}>
         <span>
           <strong>Local network only, no login</strong>
@@ -50,8 +54,8 @@
       {{end}}
 
       <button class="primary button-wide" type="submit">Finish setup</button>
-    </form>
-  </div>
+    </div>
+  </form>
 
   <p class="footnote">Feeds, images, and EPUBs stay in the <code>/data</code> volume on this server.</p>
 </section>

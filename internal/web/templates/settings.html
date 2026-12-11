@@ -48,14 +48,14 @@
         <input id="max_entries" name="max_entries" type="number" min="1" max="100" step="1" value="{{.Settings.MaxEntries}}" required>
         <p class="hint">Between 1 and 100.</p>
       </div>
-      <div class="field">
-        <label for="max_age">Unread window</label>
-        <select id="max_age" name="max_age">
-          <option value="24h" {{if eq .Settings.MaxAge "24h"}}selected{{end}}>Last 24 hours</option>
-          <option value="48h" {{if eq .Settings.MaxAge "48h"}}selected{{end}}>Last 48 hours</option>
-          <option value="168h" {{if eq .Settings.MaxAge "168h"}}selected{{end}}>Last 7 days</option>
-          <option value="0" {{if eq .Settings.MaxAge "0"}}selected{{end}}>All unread</option>
-        </select>
+      <div class="field" id="max_age">
+        <span class="field-label" id="max_age_label">Unread window</span>
+        <div class="seg" role="radiogroup" aria-labelledby="max_age_label">
+          <label><input type="radio" name="max_age" value="24h" {{if eq .Settings.MaxAge "24h"}}checked{{end}}><span>24h</span></label>
+          <label><input type="radio" name="max_age" value="48h" {{if eq .Settings.MaxAge "48h"}}checked{{end}}><span>48h</span></label>
+          <label><input type="radio" name="max_age" value="168h" {{if eq .Settings.MaxAge "168h"}}checked{{end}}><span>7 days</span></label>
+          <label><input type="radio" name="max_age" value="0" {{if eq .Settings.MaxAge "0"}}checked{{end}}><span>All</span></label>
+        </div>
       </div>
     </div>
   </section>
@@ -65,15 +65,13 @@
       <h2>Read status</h2>
       <p class="panel-lede">When CrossPoint reports a finished book, the bridge can mark its entries read in Miniflux.</p>
     </div>
-    <div class="field">
-      <label for="mark_read_mode">Mark as read</label>
-      <select id="mark_read_mode" name="mark_read_mode">
-        <option value="on_finish" {{if eq .Settings.MarkReadMode "on_finish"}}selected{{end}}>On finish</option>
-        <option value="on_download" {{if eq .Settings.MarkReadMode "on_download"}}selected{{end}}>On download</option>
-        <option value="off" {{if eq .Settings.MarkReadMode "off"}}selected{{end}}>Off</option>
-      </select>
-      <p class="hint">On finish means the last page or the end-of-book screen. Leaving early never marks anything read.</p>
+    <span class="field-label" id="mark_read_label">Mark as read</span>
+    <div class="seg" role="radiogroup" aria-labelledby="mark_read_label">
+      <label><input type="radio" name="mark_read_mode" value="on_finish" {{if eq .Settings.MarkReadMode "on_finish"}}checked{{end}}><span>On finish</span></label>
+      <label><input type="radio" name="mark_read_mode" value="on_download" {{if eq .Settings.MarkReadMode "on_download"}}checked{{end}}><span>On download</span></label>
+      <label><input type="radio" name="mark_read_mode" value="off" {{if eq .Settings.MarkReadMode "off"}}checked{{end}}><span>Off</span></label>
     </div>
+    <p class="hint">On finish means the last page or the end-of-book screen. Leaving early never marks anything read.</p>
   </section>
 
   <section class="panel">
@@ -82,15 +80,15 @@
       <p class="panel-lede">Images are converted to grayscale baseline JPEG, at most 460px wide.</p>
     </div>
     <div class="check-list">
-      <label class="check">
+      <label class="check bigcheck">
         <input type="checkbox" name="include_images" value="1" {{if .Settings.IncludeImages}}checked{{end}}>
         <span><strong>Include images</strong><span class="hint">Fetched images are resized and made reader-safe.</span></span>
       </label>
-      <label class="check">
+      <label class="check bigcheck">
         <input type="checkbox" name="include_qr" value="1" {{if .Settings.IncludeQR}}checked{{end}}>
         <span><strong>QR code footer</strong><span class="hint">A scan code and the source URL at the end of each chapter.</span></span>
       </label>
-      <label class="check">
+      <label class="check bigcheck">
         <input type="checkbox" name="dated_filenames" value="1" {{if .Settings.DatedFilenames}}checked{{end}}>
         <span><strong>Dated filenames</strong><span class="hint">Daily files do not overwrite each other. Example: <code>{{.Settings.DatedExample}}</code></span></span>
       </label>

@@ -24,6 +24,8 @@
 <ol class="timeline">
   {{range .Activity.Rows}}
   <li class="event event-{{.Tone}}">
+    <span class="event-dot" aria-hidden="true"></span>
+    <div class="event-body">
     <div class="event-top">
       <span class="event-kind">{{.Kind}}</span>
       <time class="event-time">{{.Time}}</time>
@@ -42,6 +44,7 @@
       <ul>{{range .Notes}}<li>{{.}}</li>{{end}}</ul>
     </details>
     {{end}}
+    </div>
   </li>
   {{end}}
 </ol>
