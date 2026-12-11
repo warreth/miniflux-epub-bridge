@@ -18,7 +18,7 @@ import (
 	"github.com/warreth/miniflux-epub-bridge/internal/server"
 )
 
-var version = "0.1.1"
+var version = "0.1.2"
 
 func main() {
 	var (
