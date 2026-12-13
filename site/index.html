@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Miniflux Bridge - feeds as EPUB books for CrossPoint</title>
+  <meta name="description" content="Turn Miniflux feeds into EPUB digests on your CrossPoint reader. Setup steps for the bridge and the plugin.">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <nav class="nav container" aria-label="Main">
+      <a class="brand" href="./">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="7" fill="currentColor"/>
+          <path d="M9 9.5c2.3-1.3 4.7-1.3 7 0 2.3-1.3 4.7-1.3 7 0V22c-2.3-1.3-4.7-1.3-7 0-2.3-1.3-4.7-1.3-7 0z" fill="none" stroke="#fff" stroke-width="1.9" stroke-linejoin="round"/>
+          <path d="M16 9.5V22" stroke="#fff" stroke-width="1.9"/>
+        </svg>
+        <span>Miniflux <em>Bridge</em></span>
+      </a>
+      <div class="nav-links">
+        <a href="#need">What you need</a>
+        <a href="#setup">Set it up</a>
+        <a href="#features">What you get</a>
+        <a href="#help">Help</a>
+        <a class="github" href="https://github.com/warreth/miniflux-epub-bridge" rel="noopener">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+          GitHub
+        </a>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="container">
+        <h1>Miniflux feeds, as EPUB books.</h1>
+        <p class="hero-sub">The bridge builds a daily digest from your unread
+          articles. The plugin puts it on your CrossPoint reader. Finish a
+          book and its articles are marked read in Miniflux.</p>
+        <div class="hero-actions">
+          <a class="btn primary" href="#setup">Set it up</a>
+          <a class="btn secondary" href="https://github.com/warreth/miniflux.crosspoint-plugin" rel="noopener">Get the plugin</a>
+        </div>
+        <p class="hero-note">Runs on your network with Docker. The reader and
+          the bridge need to reach each other.</p>
+      </div>
+    </section>
+
+    <section class="section" id="need">
+      <div class="container narrow">
+        <h2>What you need</h2>
+        <dl class="needs">
+          <div class="need">
+            <dt>Miniflux</dt>
+            <dd>Your server address and an API key. In Miniflux go to
+              Settings, API keys, then Create a new key.</dd>
+          </div>
+          <div class="need">
+            <dt>A machine for the bridge</dt>
+            <dd>Any computer or NAS that stays on, with Docker installed.
+              It sits on the same network as the reader.</dd>
+          </div>
+          <div class="need">
+            <dt>A CrossPoint reader</dt>
+            <dd>CrossPoint 2.0.0 RC or a current nightly, with SD card
+              plugins turned on.</dd>
+          </div>
+          <div class="need">
+            <dt>The plugin</dt>
+            <dd><a href="https://github.com/warreth/miniflux.crosspoint-plugin" rel="noopener">miniflux.crosspoint-plugin</a>,
+              from <a href="https://github.com/crosspoint-reader/crosspoint-plugin-hub" rel="noopener">Plugin Hub</a>
+              or installed by hand in step 4 below.</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="section alt" id="setup">
+      <div class="container narrow">
+        <h2>Set it up</h2>
+        <p class="section-lede">Bridge first, then the plugin.</p>
+
+        <ol class="steps">
+          <li class="step">
+            <span class="step-number" aria-hidden="true">1</span>
+            <div>
+              <h3>Start the bridge</h3>
+              <p>Save this as <code>docker-compose.yml</code> in an empty
+                folder.</p>
+              <figure class="codeblock">
+                <figcaption class="codebar">
+                  <span class="codetitle">docker-compose.yml</span>
+                  <button class="copy" type="button" data-copy="services:
+  miniflux-epub:
+    image: ghcr.io/warreth/miniflux-epub-bridge:latest
+    container_name: miniflux-epub
+    ports:
+      - &quot;8080:8080&quot;
+    volumes:
+      - ./data:/data
+    restart: unless-stopped">Copy</button>
+                </figcaption>
+                <pre><code>services:
+  miniflux-epub:
+    image: ghcr.io/warreth/miniflux-epub-bridge:latest
+    container_name: miniflux-epub
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    restart: unless-stopped</code></pre>
+              </figure>
+              <p>Then run:</p>
+              <pre class="cmds"><code><span class="prompt">$</span> mkdir -p data
+<span class="prompt">$</span> docker compose up -d</code></pre>
+              <p>Open <code>http://&lt;server-address&gt;:8080</code> in a
+                browser on your network.</p>
+            </div>
+          </li>
+
+          <li class="step">
+            <span class="step-number" aria-hidden="true">2</span>
+            <div>
+              <h3>Connect Miniflux</h3>
+              <p>Enter your Miniflux URL and API key. The URL is the address
+                you open in a browser, without <code>/v1</code> at the end.
+                Tap <strong>Test connection</strong>, set an admin password,
+                and finish setup. If the bridge is only on your home network,
+                you can pick <strong>Local network only, no login</strong>
+                instead of a password.</p>
+            </div>
+          </li>
+
+          <li class="step">
+            <span class="step-number" aria-hidden="true">3</span>
+            <div>
+              <h3>Choose your feeds</h3>
+              <p>Open the <strong>Feeds</strong> page in the bridge. Most
+                feeds work with the defaults. Turn on
+                <strong>Expand links</strong> for roundups like Hacker News
+                Daily, so each story gets its own chapter. Turn on
+                <strong>Full text</strong> for feeds that only publish a
+                summary. Taps save straight away. You can skip this step and
+                come back later.</p>
+            </div>
+          </li>
+
+          <li class="step">
+            <span class="step-number" aria-hidden="true">4</span>
+            <div>
+              <h3>Put the plugin on the reader</h3>
+              <p>Install <strong>Miniflux</strong> from Plugin Hub on the
+                reader. Or copy the contents of the
+                <code>miniflux.crosspoint-plugin/</code> folder from
+                <a href="https://github.com/warreth/miniflux.crosspoint-plugin" rel="noopener">the plugin repo</a>
+                into <code>/.crosspoint/plugins/miniflux/</code> on the SD
+                card, so <code>manifest.json</code> sits directly in that
+                folder.</p>
+            </div>
+          </li>
+
+          <li class="step">
+            <span class="step-number" aria-hidden="true">5</span>
+            <div>
+              <h3>Connect the reader and read</h3>
+              <p>The bridge <strong>Connection</strong> page shows a Bridge
+                URL and a Bridge token. On the reader, open its web page,
+                go to <strong>Plugins</strong>, open the Miniflux card, and
+                paste both values. Tap <strong>Test connection</strong>,
+                then save.</p>
+              <p>On the reader choose Home, Plugins, Miniflux, pick
+                <strong>Today's Digest</strong>, and press Confirm. The book
+                lands in <code>/Miniflux/</code> on the SD card. Open it
+                from Library and read.</p>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="container narrow">
+        <h2>What you get</h2>
+        <ul class="gets">
+          <li><strong>Today's Digest.</strong> Everything unread from today in one book.</li>
+          <li><strong>Category digests.</strong> One book per Miniflux category.</li>
+          <li><strong>Unread Articles and Starred.</strong> Single articles, one at a time.</li>
+          <li><strong>Links expanded.</strong> Roundup posts become one chapter per story.</li>
+          <li><strong>Full text.</strong> Summary-only feeds are fetched in full.</li>
+          <li><strong>Marked read.</strong> Finishing a book marks its articles read in Miniflux.</li>
+          <li><strong>Search.</strong> Find unread articles from the reader.</li>
+          <li><strong>OPDS.</strong> The Connection page has a feed link for KOReader and other readers.</li>
+        </ul>
+        <p class="section-note">Images inside articles are optional. Leave
+          them off and the morning digest stays small.</p>
+      </div>
+    </section>
+
+    <section class="section alt" id="help">
+      <div class="container narrow">
+        <h2>Help</h2>
+        <dl class="needs">
+          <div class="need">
+            <dt>The reader cannot connect</dt>
+            <dd>Use the server LAN address, like
+              <code>http://192.168.1.50:8080</code>, not
+              <code>localhost</code>. Reader and bridge must be on the same
+              network.</dd>
+          </div>
+          <div class="need">
+            <dt>The Miniflux test fails</dt>
+            <dd>Remove <code>/v1</code> from the end of the URL and make a
+              fresh API key in Miniflux.</dd>
+          </div>
+          <div class="need">
+            <dt>The list is empty on the reader</dt>
+            <dd>Open the bridge web page. It needs a working Miniflux
+              connection and at least one feed included in the digest.</dd>
+          </div>
+          <div class="need">
+            <dt>Update the bridge</dt>
+            <dd>Run <code>docker compose pull</code> then
+              <code>docker compose up -d</code> in the folder with your
+              compose file.</dd>
+          </div>
+        </dl>
+        <p class="section-note">Still stuck? The
+          <a href="https://github.com/warreth/miniflux-epub-bridge" rel="noopener">bridge README</a>
+          and the
+          <a href="https://github.com/warreth/miniflux.crosspoint-plugin/blob/main/miniflux.crosspoint-plugin/README.md" rel="noopener">plugin guide</a>
+          have the longer versions.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-row">
+      <p>Miniflux Bridge and plugin. MIT licensed.</p>
+      <nav aria-label="Footer">
+        <a href="https://github.com/warreth/miniflux-epub-bridge" rel="noopener">Bridge</a>
+        <a href="https://github.com/warreth/miniflux.crosspoint-plugin" rel="noopener">Plugin</a>
+        <a href="https://github.com/crosspoint-reader/crosspoint-reader" rel="noopener">CrossPoint</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script>
+    document.querySelectorAll('.copy').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        function done() {
+          btn.textContent = 'Copied';
+          setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
+        }
+        function fallback() {
+          var ta = document.createElement('textarea');
+          ta.value = btn.dataset.copy;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try { if (document.execCommand('copy')) { done(); } } catch (e) { /* leave the text selectable */ }
+          ta.remove();
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(btn.dataset.copy).then(done).catch(fallback);
+        } else {
+          fallback();
+        }
+      });
+    });
+  </script>
+</body>
+</html>

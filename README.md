@@ -5,6 +5,7 @@ Turn your Miniflux feeds into clean EPUBs for the CrossPoint e-reader.
 The bridge runs on your network. It collects unread articles, builds a digest, and serves it to the reader. The reader only downloads and reads.
 
 [Latest release](https://github.com/warreth/miniflux-epub-bridge/releases/latest)
+[Setup guide](https://warreth.github.io/miniflux-epub-bridge/)
 
 ## What it does
 
