@@ -91,6 +91,11 @@
               <h3>Start the bridge</h3>
               <p>Save this as <code>docker-compose.yml</code> in an empty
                 folder.</p>
+              <p>Already run Miniflux with Docker Compose? Add this service
+                to that same file instead of starting a second one. It keeps
+                everything in one place. Just name the volume
+                <code>./bridge-data:/data</code> there, so the bridge data
+                stays separate from your Miniflux data.</p>
               <figure class="codeblock">
                 <figcaption class="codebar">
                   <span class="codetitle">docker-compose.yml</span>
@@ -119,6 +124,10 @@
 <span class="prompt">$</span> docker compose up -d</code></pre>
               <p>Open <code>http://&lt;server-address&gt;:8080</code> in a
                 browser on your network.</p>
+              <p>No Docker? Download a Linux binary (amd64 or arm64) from
+                <a href="https://github.com/warreth/miniflux-epub-bridge/releases/latest" rel="noopener">Releases</a>
+                and run it with <code>--data-dir ./data</code>. It listens on
+                port 8080 by default.</p>
             </div>
           </li>
 
